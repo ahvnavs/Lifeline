@@ -64,4 +64,36 @@ pub enum Commands {
     },
     /// Undo the most recent restoration using its automatic recovery checkpoint.
     Undo,
+    /// Run a coding agent or command with automatic before/after checkpoints.
+    Run {
+        /// Executable to run (e.g. codex, claude, gemini, agy, or any command).
+        executable: String,
+        /// Arguments passed verbatim to the executable (no shell interpolation).
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// List recorded sessions in chronological order.
+    Sessions,
+    /// Inspect a recorded session by identifier or unambiguous prefix.
+    Session {
+        /// Session identifier or prefix.
+        id: String,
+    },
+    /// Show storage accounting (logical bytes, physical blobs, deduplication, orphans).
+    Storage,
+    /// Identify or remove unreferenced orphaned blobs (dry-run by default).
+    Gc {
+        /// Actually delete eligible unreferenced orphaned blobs.
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Periodically watch the project and save automatic checkpoints on changes.
+    Watch {
+        /// Polling interval in seconds (minimum 1).
+        #[arg(long, default_value_t = 5)]
+        interval: u64,
+        /// Maximum number of watch checks before exiting (0 = run until Ctrl+C).
+        #[arg(long, default_value_t = 0)]
+        max_ticks: u64,
+    },
 }

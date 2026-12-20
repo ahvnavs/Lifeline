@@ -6,5 +6,7 @@ pub mod fs_safety;
 pub mod output;
 pub mod project;
 pub mod restore;
+pub mod session;
 pub mod snapshot;
+pub mod storage_mgmt;
 pub mod store;

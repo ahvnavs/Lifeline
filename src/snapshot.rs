@@ -268,13 +268,14 @@ pub fn create_checkpoint(
     entries.sort_by(|a, b| a.path.cmp(&b.path));
     walk.unsupported_paths.sort();
 
-    let created_at_unix = SystemTime::now()
+    let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
+        .unwrap_or_default();
+    let created_at_unix = now.as_secs();
+    let created_at_nanos = now.subsec_nanos();
 
     let mut id_input = format!(
-        "{}\n{}\n{}\n{}\n",
+        "{}\n{}\n{}.{created_at_nanos}\n{}\n",
         MANIFEST_SCHEMA_VERSION, state.project_id, created_at_unix, label
     );
     for e in &entries {

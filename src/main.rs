@@ -6,14 +6,18 @@ use lifeline_cli::error::LifelineError;
 use lifeline_cli::output::{render_doctor, render_init, render_status};
 use lifeline_cli::project::{discover_project_root, init_project, load_status, LIFELINE_DIR};
 use lifeline_cli::restore::{apply_restore, plan_restore, undo_last_restore};
+use lifeline_cli::session::{list_sessions, resolve_session, run_command_session};
 use lifeline_cli::snapshot::{
     create_checkpoint, diff_manifests, diff_working_tree, list_checkpoints, resolve_checkpoint,
     verify_checkpoint,
 };
+use lifeline_cli::storage_mgmt::{compute_storage_report, run_gc};
 use serde::Serialize;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::thread;
+use std::time::Duration;
 
 fn print_json<T: Serialize>(value: &T) -> Result<(), LifelineError> {
     let json = serde_json::to_string_pretty(value)
@@ -28,7 +32,7 @@ fn require_project(cwd: &Path) -> Result<(PathBuf, Config), LifelineError> {
     Ok((root, cfg))
 }
 
-fn run() -> Result<(), LifelineError> {
+fn run() -> Result<Option<i32>, LifelineError> {
     let cli = Cli::parse();
     let cwd = env::current_dir()
         .map_err(|e| LifelineError::from_io("failed to determine current directory", e))?;
@@ -193,14 +197,145 @@ fn run() -> Result<(), LifelineError> {
                 );
             }
         }
+        Commands::Run { executable, args } => {
+            let (root, cfg) = require_project(&cwd)?;
+            let rec = run_command_session(&root, &cfg, &executable, &args, cli.json)?;
+            if cli.json {
+                print_json(&rec)?;
+            } else {
+                eprintln!(
+                    "\nSession finished ({})\n  Duration:       {} ms\n  Start cp:       {}\n  Final cp:       {}\n  Files added:    {}\n  Files modified: {}\n  Files deleted:  {}\n  See session:    lifeline session {}",
+                    rec.id,
+                    rec.duration_ms,
+                    rec.initial_checkpoint,
+                    rec.final_checkpoint.as_deref().unwrap_or("none"),
+                    rec.files_added,
+                    rec.files_modified,
+                    rec.files_deleted,
+                    rec.id
+                );
+            }
+            return Ok(rec.exit_code);
+        }
+        Commands::Sessions => {
+            let (root, _cfg) = require_project(&cwd)?;
+            let list = list_sessions(&root)?;
+            if cli.json {
+                print_json(&list)?;
+            } else if list.is_empty() {
+                println!("No sessions yet.\nRun a command with:\n  lifeline run <executable>");
+            } else {
+                for s in list {
+                    println!(
+                        "{}  {}  ({:?}, {} ms, +{}/~{}/-{})",
+                        s.id,
+                        s.executable,
+                        s.status,
+                        s.duration_ms,
+                        s.files_added,
+                        s.files_modified,
+                        s.files_deleted
+                    );
+                }
+            }
+        }
+        Commands::Session { id } => {
+            let (root, _cfg) = require_project(&cwd)?;
+            let s = resolve_session(&root, &id)?;
+            if cli.json {
+                print_json(&s)?;
+            } else {
+                println!(
+                    "Session:        {}\nExecutable:     {}\nStatus:         {:?}\nDuration:       {} ms\nStart cp:       {}\nFinal cp:       {}\nObserved delta: +{} added, ~{} modified, -{} deleted\nProtection:     {}",
+                    s.id,
+                    s.executable,
+                    s.status,
+                    s.duration_ms,
+                    s.initial_checkpoint,
+                    s.final_checkpoint.as_deref().unwrap_or("none"),
+                    s.files_added,
+                    s.files_modified,
+                    s.files_deleted,
+                    s.protection
+                );
+            }
+        }
+        Commands::Storage => {
+            let (root, _cfg) = require_project(&cwd)?;
+            let report = compute_storage_report(&root)?;
+            if cli.json {
+                print_json(&report)?;
+            } else {
+                println!(
+                    "Storage summary\n  Checkpoints:      {}\n  Sessions:         {}\n  Logical bytes:    {}\n  Physical blobs:   {} ({} bytes)\n  Dedup savings:    {} bytes\n  Orphaned blobs:   {}\n  Manifest bytes:   {}\n  Journal bytes:    {}",
+                    report.checkpoint_count,
+                    report.session_count,
+                    report.logical_bytes,
+                    report.blob_count,
+                    report.physical_blob_bytes,
+                    report.deduplicated_savings_bytes,
+                    report.orphaned_blob_count,
+                    report.manifest_bytes,
+                    report.journal_bytes
+                );
+            }
+        }
+        Commands::Gc { apply } => {
+            let (root, _cfg) = require_project(&cwd)?;
+            let report = run_gc(&root, apply)?;
+            if cli.json {
+                print_json(&report)?;
+            } else if apply {
+                println!(
+                    "[OK] GC complete: deleted {} orphaned blob(s), reclaimed {} bytes ({} referenced blobs kept).",
+                    report.deleted_blobs, report.reclaimed_bytes, report.referenced_blobs
+                );
+            } else {
+                println!(
+                    "[INFO] GC dry run: {} orphaned blob(s) eligible ({} bytes). Re-run with --apply to remove.",
+                    report.orphaned_blobs, report.reclaimed_bytes
+                );
+            }
+        }
+        Commands::Watch {
+            interval,
+            max_ticks,
+        } => {
+            let (root, cfg) = require_project(&cwd)?;
+            let secs = interval.max(1);
+            let mut last = list_checkpoints(&root)?.pop();
+            let mut ticks = 0u64;
+            loop {
+                if max_ticks > 0 && ticks >= max_ticks {
+                    break;
+                }
+                let changed = match &last {
+                    None => true,
+                    Some(prev) => !diff_working_tree(&root, &cfg, prev)?.entries.is_empty(),
+                };
+                if changed {
+                    let cp = create_checkpoint(&root, &cfg, "watch: automatic checkpoint")?;
+                    if !cli.json {
+                        println!("[OK] Watch checkpoint saved: {}", cp.id);
+                    }
+                    last = Some(cp);
+                }
+                ticks += 1;
+                if max_ticks > 0 && ticks >= max_ticks {
+                    break;
+                }
+                thread::sleep(Duration::from_secs(secs));
+            }
+        }
     }
 
-    Ok(())
+    Ok(None)
 }
 
 fn main() -> ExitCode {
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(Some(code)) => ExitCode::from(code as u8),
+        Ok(None) => ExitCode::SUCCESS,
         Err(err) => {
             let wants_json = env::args().any(|a| a == "--json");
             if wants_json {
