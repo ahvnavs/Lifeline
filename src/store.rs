@@ -67,7 +67,9 @@ pub fn blob_path(project_root: &Path, digest: &str) -> Result<PathBuf, LifelineE
         )));
     }
     let shard = &digest[..2];
-    Ok(blobs_dir(project_root).join(shard).join(digest))
+    let dir = blobs_dir(project_root).join(shard);
+    require_real_dir(&dir, "blob shard")?;
+    Ok(dir.join(digest))
 }
 
 /// Streams `src_path` into a temporary file, computes SHA-256 while reading,
@@ -85,6 +87,7 @@ pub fn store_blob_from_file(
         LifelineError::from_io(&format!("failed to open {}", src_path.display()), e)
     })?;
 
+    let modified = reader.metadata().and_then(|m| m.modified()).ok();
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 32 * 1024];
     let mut total: u64 = 0;
@@ -133,7 +136,12 @@ pub fn store_blob_from_file(
         return Err(LifelineError::from_io("failed to stream blob", err));
     }
 
-    if total != expected_len {
+    if total != expected_len
+        || fs::symlink_metadata(src_path)
+            .and_then(|m| m.modified())
+            .ok()
+            != modified
+    {
         let _ = fs::remove_file(&tmp_path);
         return Err(LifelineError::Integrity(format!(
             "file {} changed during capture (expected {} bytes, read {} bytes)",
@@ -216,6 +224,11 @@ pub fn publish_manifest(
     ensure_store_layout(project_root)?;
     let dir = manifests_dir(project_root);
     let target = dir.join(format!("{id}.json"));
+    if json_bytes.len() as u64 > MAX_MANIFEST_BYTES {
+        return Err(LifelineError::Integrity(
+            "manifest exceeds read limit".into(),
+        ));
+    }
     let published = write_new_file_atomic(&dir, &target, "manifest", json_bytes)?;
     if !published {
         return Err(LifelineError::Integrity(format!(
@@ -239,5 +252,45 @@ pub fn publish_journal(
     let dir = journal_dir(project_root);
     let target = dir.join(format!("{op_id}.json"));
     let _ = write_new_file_atomic(&dir, &target, "journal", json_bytes)?;
+    Ok(())
+}
+
+/// Serialize cooperating writers. OS locks are released on process death.
+pub fn writer_lock(root: &Path, name: &str) -> Result<File, LifelineError> {
+    ensure_store_layout(root)?;
+    let path = store_dir(root).join(name);
+    if !matches!(inspect_entry(&path)?, EntryKind::File | EntryKind::Missing) {
+        return Err(LifelineError::Integrity("invalid lock file".into()));
+    }
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .map_err(|e| LifelineError::from_io("open writer lock", e))?;
+    file.lock()
+        .map_err(|e| LifelineError::from_io("lock store", e))?;
+    Ok(file)
+}
+
+pub fn check_layout(root: &Path) -> Result<(), LifelineError> {
+    for rel in [
+        ".lifeline/store",
+        ".lifeline/workspaces",
+        ".lifeline/store/workspaces",
+        ".lifeline/store/sessions",
+        ".lifeline/store/journal",
+        ".lifeline/store/blobs",
+        ".lifeline/store/manifests",
+    ] {
+        if !matches!(
+            inspect_entry(&root.join(rel))?,
+            EntryKind::Directory | EntryKind::Missing
+        ) {
+            return Err(LifelineError::Integrity(format!(
+                "unsafe metadata directory {rel}"
+            )));
+        }
+    }
     Ok(())
 }

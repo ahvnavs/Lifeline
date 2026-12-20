@@ -23,6 +23,13 @@ pub fn inspect_entry(path: &Path) -> Result<EntryKind, LifelineError> {
     match fs::symlink_metadata(path) {
         Ok(meta) => {
             let ft = meta.file_type();
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                if meta.file_attributes() & 0x400 != 0 {
+                    return Ok(EntryKind::Symlink);
+                }
+            }
             if ft.is_symlink() {
                 Ok(EntryKind::Symlink)
             } else if ft.is_dir() {

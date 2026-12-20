@@ -240,12 +240,13 @@ pub fn load_status(start_dir: &Path) -> Result<StatusReport, LifelineError> {
 
     Ok(StatusReport {
         initialized: true,
-        project_root: root,
+        project_root: root.clone(),
         schema_version: Some(state.schema_version),
         project_id: Some(state.project_id),
         storage_ready: true,
-        checkpoint_count: state.checkpoint_count,
-        session_count: state.session_count,
+
+        checkpoint_count: crate::snapshot::list_checkpoints(&root)?.len() as u64,
+        session_count: crate::session::list_sessions(&root)?.len() as u64,
         exclusion_count: Some(cfg.exclusions.patterns.len()),
         isolation: caps.isolation,
     })

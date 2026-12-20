@@ -13,7 +13,7 @@ Lifeline is structured as a single Rust binary crate with clean internal module 
 
 ## 2. Technology Selection & Rationale
 
-- **Rust (stable, MSRV 1.85+):** Memory safety, deterministic filesystem error handling, single native binary distribution, strong cross-platform support, and low memory overhead.
+- **Rust (stable, MSRV 1.89+):** Memory safety, deterministic filesystem error handling, single native binary distribution, strong cross-platform support, and low memory overhead.
 - **Minimal dependencies (Milestone 1):**
   - `clap` (derive) — battle-tested CLI parsing with accurate help/version output.
   - `serde` / `serde_json` / `toml` — strict, typed serialization and config validation.

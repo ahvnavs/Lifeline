@@ -90,12 +90,13 @@ impl App {
         let status = load_status(start_dir)?;
         let root = discover_project_root(start_dir);
         let (checkpoints, sessions, workspaces, storage, audit_events) = if let Some(ref r) = root {
+            crate::store::check_layout(r)?;
             (
-                list_checkpoints(r).unwrap_or_default(),
-                list_sessions(r).unwrap_or_default(),
-                list_workspaces(r).unwrap_or_default(),
-                compute_storage_report(r).ok(),
-                read_audit_events(r).unwrap_or_default(),
+                list_checkpoints(r)?,
+                list_sessions(r)?,
+                list_workspaces(r)?,
+                Some(compute_storage_report(r)?),
+                read_audit_events(r)?,
             )
         } else {
             (Vec::new(), Vec::new(), Vec::new(), None, Vec::new())
@@ -415,23 +416,30 @@ pub fn render_snapshot(
     Ok(out)
 }
 
-/// Runs the interactive terminal dashboard with guaranteed terminal restoration.
-pub fn run_dashboard(start_dir: &Path, no_color: bool) -> Result<(), LifelineError> {
+/// Runs the interactive terminal dashboard with scoped terminal cleanup.
+pub fn run_dashboard(
+    start_dir: &Path,
+    kind: ThemeKind,
+    no_color: bool,
+) -> Result<(), LifelineError> {
     if !io::stdout().is_terminal() {
         return Err(LifelineError::UnsupportedCapability(
             "stdout is not an interactive terminal. Use `lifeline ui --snapshot` or CLI commands with --json.".to_string(),
         ));
     }
 
-    let kind = if no_color || std::env::var_os("NO_COLOR").is_some() {
-        ThemeKind::Monochrome
-    } else {
-        ThemeKind::Dark
-    };
+    struct Cleanup;
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = disable_raw_mode();
+            let _ = execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show);
+        }
+    }
     let mut app = App::load(start_dir, kind)?;
 
     enable_raw_mode()
         .map_err(|e| LifelineError::Internal(format!("failed to enable raw mode: {e}")))?;
+    let _cleanup = Cleanup;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)
         .map_err(|e| LifelineError::Internal(format!("failed to enter alternate screen: {e}")))?;
@@ -452,7 +460,16 @@ pub fn run_dashboard(start_dir: &Path, no_color: bool) -> Result<(), LifelineErr
                     .map_err(|e| LifelineError::Internal(format!("event read error: {e}")))?
                 {
                     if key.kind == KeyEventKind::Press {
-                        app.handle_key(key.code);
+                        if key.code == KeyCode::Char('c')
+                            && key.modifiers.contains(event::KeyModifiers::CONTROL)
+                        {
+                            break;
+                        }
+                        if key.code == KeyCode::Char('r') {
+                            app.refresh()?;
+                        } else if !no_color || key.code != KeyCode::Char('t') {
+                            app.handle_key(key.code);
+                        }
                     }
                 }
             }
@@ -460,8 +477,5 @@ pub fn run_dashboard(start_dir: &Path, no_color: bool) -> Result<(), LifelineErr
         Ok(())
     })();
 
-    let _ = disable_raw_mode();
-    let _ = execute!(terminal.backend_mut(), LeaveAlternateScreen);
-    let _ = terminal.show_cursor();
     loop_res
 }

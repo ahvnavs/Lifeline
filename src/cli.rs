@@ -4,7 +4,7 @@ use clap::{Parser, Subcommand};
 #[command(
     name = "lifeline",
     version,
-    about = "Code fearlessly. Break nothing permanently."
+    about = "Checkpoint and recover supported project files."
 )]
 pub struct Cli {
     /// Emit machine-readable JSON on stdout.
@@ -126,7 +126,7 @@ pub enum Commands {
         #[arg(long)]
         snapshot: bool,
         /// Theme: dark, light, or mono.
-        #[arg(long, default_value = "dark")]
+        #[arg(long, default_value = "dark", value_parser=["dark","light","mono","monochrome"])]
         theme: String,
     },
     /// List recorded sessions in chronological order.

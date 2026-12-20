@@ -1,0 +1,29 @@
+name: Published installers
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      LIFELINE_VERSION: ${{ inputs.version }}
+      LIFELINE_INSTALL_DIR: ${{ github.workspace }}/lifeline-smoke-bin
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - if: runner.os != 'Windows'
+        run: |
+          sh scripts/install.sh
+          python3 scripts/smoke.py "$LIFELINE_INSTALL_DIR/lifeline" "${LIFELINE_VERSION#v}" --uninstall
+      - if: runner.os == 'Windows'
+        run: |
+          ./scripts/install.ps1 -Version $env:LIFELINE_VERSION -InstallDir $env:LIFELINE_INSTALL_DIR
+          python scripts/smoke.py "$env:LIFELINE_INSTALL_DIR/lifeline.exe" $env:LIFELINE_VERSION.Substring(1) --uninstall

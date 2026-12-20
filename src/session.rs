@@ -52,6 +52,7 @@ pub fn sessions_dir(project_root: &Path) -> PathBuf {
 }
 
 fn write_session(project_root: &Path, record: &SessionRecord) -> Result<(), LifelineError> {
+    crate::store::check_layout(project_root)?;
     let dir = sessions_dir(project_root);
     fs::create_dir_all(&dir)
         .map_err(|e| LifelineError::from_io("failed to create sessions dir", e))?;
@@ -131,7 +132,11 @@ pub fn run_command_session(
         .args(args)
         .current_dir(project_root)
         .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
+        .stdout(if quiet {
+            Stdio::null()
+        } else {
+            Stdio::inherit()
+        })
         .stderr(Stdio::inherit())
         .status();
     let duration_ms = timer.elapsed().as_millis() as u64;
@@ -146,6 +151,10 @@ pub fn run_command_session(
     match spawn_res {
         Ok(status) => {
             record.exit_code = status.code();
+            #[cfg(unix)]
+            if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
+                record.exit_code = Some(128 + signal);
+            }
             // 3. Always attempt final checkpoint even if child failed.
             let end_label = format!("session-end: {exec_name}");
             match create_checkpoint(project_root, cfg, &end_label) {
@@ -187,6 +196,7 @@ pub fn run_command_session(
 }
 
 pub fn list_sessions(project_root: &Path) -> Result<Vec<SessionRecord>, LifelineError> {
+    crate::store::check_layout(project_root)?;
     let dir = sessions_dir(project_root);
     if inspect_entry(&dir)? != EntryKind::Directory {
         return Ok(Vec::new());

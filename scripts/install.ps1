@@ -27,9 +27,14 @@ try {
         throw "SHA-256 checksum mismatch! Expected $Expected, got $Actual"
     }
 
-    Expand-Archive -Path $ZipPath -DestinationPath $TmpDir -Force
-    New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-    Copy-Item (Join-Path $TmpDir "lifeline.exe") (Join-Path $InstallDir "lifeline.exe") -Force
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        $entry = $zip.GetEntry("lifeline.exe")
+        if (!$entry -or !$entry.Length) { throw "Missing executable" }
+        New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $InstallDir "lifeline.exe"), $false)
+    } finally { $zip.Dispose() }
     Write-Host "Installed lifeline.exe to $InstallDir\lifeline.exe"
     Write-Host "Add $InstallDir to your user PATH if needed."
 } finally {

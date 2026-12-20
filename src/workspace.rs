@@ -126,6 +126,15 @@ pub fn load_workspace(project_root: &Path, name: &str) -> Result<WorkspaceRecord
         .map_err(|e| LifelineError::from_io("failed to read workspace record", e))?;
     let rec: WorkspaceRecord = serde_json::from_str(&raw)
         .map_err(|e| LifelineError::Integrity(format!("corrupt workspace record: {e}")))?;
+    if rec.name != name
+        || rec.path != workspaces_dir(project_root).join(name)
+        || rec.project_id != load_state(&project_root.join(".lifeline/state.json"))?.project_id
+        || inspect_entry(&rec.path)? != EntryKind::Directory
+    {
+        return Err(LifelineError::Integrity(
+            "workspace missing or identity mismatch".into(),
+        ));
+    }
     Ok(rec)
 }
 
@@ -214,6 +223,15 @@ pub fn create_workspace(
         protection: "workspace separation only (NOT an OS security sandbox)".to_string(),
     };
     write_workspace_record(project_root, &rec)?;
+    if rec.name != name
+        || rec.path != workspaces_dir(project_root).join(name)
+        || rec.project_id != load_state(&project_root.join(".lifeline/state.json"))?.project_id
+        || inspect_entry(&rec.path)? != EntryKind::Directory
+    {
+        return Err(LifelineError::Integrity(
+            "workspace missing or identity mismatch".into(),
+        ));
+    }
     Ok(rec)
 }
 
@@ -291,7 +309,7 @@ pub fn compare_workspace(
         match (base_map.get(k.as_str()), ws_map.get(&k)) {
             (None, Some(_)) => added += 1,
             (Some(_), None) => deleted += 1,
-            (Some(b), Some((d, _))) if &b.digest != d => modified += 1,
+            (Some(b), Some((d, exec))) if &b.digest != d || b.executable != *exec => modified += 1,
             _ => {}
         }
     }
@@ -316,10 +334,10 @@ pub fn plan_accept(
 ) -> Result<AcceptPlan, LifelineError> {
     let ws = load_workspace(project_root, name)?;
     let baseline = verify_checkpoint(project_root, &ws.baseline_checkpoint)?;
-    let base_map: BTreeMap<&str, &str> = baseline
+    let base_map: BTreeMap<&str, (&str, bool)> = baseline
         .files
         .iter()
-        .map(|f| (f.path.as_str(), f.digest.as_str()))
+        .map(|f| (f.path.as_str(), (f.digest.as_str(), f.executable)))
         .collect();
 
     let mut orig_map = BTreeMap::new();
@@ -361,8 +379,8 @@ pub fn plan_accept(
             }
         }
         let b = base_map.get(path.as_str()).copied();
-        let o = orig_map.get(&path).map(|(d, _)| d.as_str());
-        let w = ws_map.get(&path).map(|(d, _)| d.as_str());
+        let o = orig_map.get(&path).map(|(d, x)| (d.as_str(), *x));
+        let w = ws_map.get(&path).map(|(d, x)| (d.as_str(), *x));
 
         if o == w {
             unchanged_c += 1;
@@ -420,6 +438,11 @@ pub fn plan_accept(
         }
     }
 
+    if filter.as_ref().is_some_and(|s| s.len() != items.len()) {
+        return Err(LifelineError::InvalidInput(
+            "requested path absent from comparison".into(),
+        ));
+    }
     Ok(AcceptPlan {
         workspace: ws.name,
         baseline_checkpoint: ws.baseline_checkpoint,
@@ -452,7 +475,15 @@ pub fn apply_accept(
         &format!("auto: before accepting workspace {name}"),
     )?;
 
+    verify_checkpoint(project_root, &recovery.id)?;
     for item in &plan.items {
+        if item.action == AcceptActionKind::Replace
+            && !recovery.files.iter().any(|f| f.path == item.path)
+        {
+            return Err(LifelineError::Integrity(
+                "missing recovery data for acceptance".into(),
+            ));
+        }
         if !matches!(
             item.action,
             AcceptActionKind::Create | AcceptActionKind::Replace

@@ -4,7 +4,7 @@ Thank you for your interest in contributing to Lifeline!
 
 ## Development Setup
 
-- Install a stable Rust toolchain (MSRV `1.85+`).
+- Install a stable Rust toolchain (MSRV `1.89+`).
 - Run local verification before opening a pull request:
   ```bash
   cargo fmt --all -- --check

@@ -118,6 +118,11 @@ impl SecurityPolicy {
                 "offline profile cannot set network = 'allowed'".to_string(),
             ));
         }
+        if *self != Self::from_profile(self.profile) {
+            return Err(LifelineError::Config(
+                "policy must match a built-in profile".into(),
+            ));
+        }
         Ok(())
     }
 
@@ -128,7 +133,7 @@ impl SecurityPolicy {
 
     pub fn explain(&self) -> String {
         format!(
-            "Profile:              {}\nPolicy digest:        {}\nProject writes:       {}\nLifeline dir protect: {}\nNetwork:              {}\nRequire enforcement:  {}",
+            "Requested policy (OS enforcement inactive)\nProfile:              {}\nPolicy digest:        {}\nProject writes:       {}\nLifeline dir protect: {}\nNetwork:              {}\nRequire enforcement:  {}",
             self.profile.as_str(),
             &self.digest()[..12],
             if self.project_write { "allowed" } else { "denied" },

@@ -114,12 +114,12 @@ $ lifeline restore cp_... --dry-run</code></pre>
       <div class="container">
         <h2>Installation</h2>
         <p class="section-sub">
-          <strong>Release preparation state:</strong> Public binary releases are not yet published to package registries. You can build directly from source with Rust (MSRV 1.85+).
+          <a href="https://github.com/ahvnavs/Lifeline/releases">Download release archives</a> or build with current stable Rust. See the <a href="https://github.com/ahvnavs/Lifeline#first-recovery">recovery guide</a>.
         </p>
         <pre class="code-block"><code>git clone https://github.com/ahvnavs/Lifeline.git
 cd Lifeline
-cargo build --locked --release
-./target/release/lifeline --help</code></pre>
+cargo install --locked --path .
+lifeline --help</code></pre>
       </div>
     </section>
 

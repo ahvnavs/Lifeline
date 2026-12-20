@@ -109,7 +109,13 @@ pub fn compute_storage_report(project_root: &Path) -> Result<StorageReport, Life
         session_count: sessions.len(),
         logical_bytes,
         physical_blob_bytes,
-        deduplicated_savings_bytes: logical_bytes.saturating_sub(physical_blob_bytes),
+        deduplicated_savings_bytes: logical_bytes.saturating_sub(
+            blobs
+                .iter()
+                .filter(|(d, _, _)| referenced.contains(d))
+                .map(|(_, _, n)| *n)
+                .sum(),
+        ),
         manifest_bytes: dir_size(&manifests_dir(project_root)),
         journal_bytes: dir_size(&journal_dir(project_root)),
         blob_count: blobs.len(),
@@ -118,7 +124,17 @@ pub fn compute_storage_report(project_root: &Path) -> Result<StorageReport, Life
 }
 
 pub fn run_gc(project_root: &Path, apply: bool) -> Result<GcReport, LifelineError> {
+    let _guard = if apply {
+        Some(crate::store::writer_lock(project_root, "capture.lock")?)
+    } else {
+        None
+    };
     let referenced = referenced_digests(project_root)?;
+    for m in list_checkpoints(project_root)? {
+        for f in m.files {
+            crate::store::verify_blob(project_root, &f.digest, f.size)?;
+        }
+    }
     let blobs = collect_all_blobs(project_root);
 
     let mut orphaned_blobs = 0usize;

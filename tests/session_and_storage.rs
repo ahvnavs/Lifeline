@@ -151,3 +151,23 @@ fn watch_creates_checkpoint_on_change() {
     assert!(watch.status.success());
     assert!(String::from_utf8_lossy(&watch.stdout).contains("Watch checkpoint saved"));
 }
+
+#[cfg(unix)]
+#[test]
+fn signal_and_json_stdout() {
+    let temp = TempDir::new().unwrap();
+    assert!(lifeline()
+        .current_dir(temp.path())
+        .arg("init")
+        .status()
+        .unwrap()
+        .success());
+    let result = lifeline()
+        .current_dir(temp.path())
+        .args(["--json", "run", "sh", "-c", "echo hello; kill -TERM $$"])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(143));
+    let record: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(record["status"], "failed");
+}

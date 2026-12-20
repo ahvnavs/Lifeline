@@ -60,6 +60,10 @@ pub struct RestoreJournal {
     pub completed_at_unix: u64,
     pub restored_files: usize,
     #[serde(default)]
+    pub timestamp_ns: u64,
+    #[serde(default)]
+    pub replaced: Option<Vec<String>>,
+    #[serde(default)]
     pub created_files: Vec<CreatedFileRecord>,
 }
 
@@ -75,6 +79,7 @@ fn write_journal(project_root: &Path, journal: &RestoreJournal) -> Result<(), Li
 
 pub fn plan_restore(
     project_root: &Path,
+    cfg: &Config,
     target: &Manifest,
     selective_paths: &[String],
 ) -> Result<RestorePlan, LifelineError> {
@@ -100,6 +105,14 @@ pub fn plan_restore(
                 continue;
             }
         }
+        if crate::snapshot::is_excluded(&f.path, false, &cfg.exclusions.patterns)
+            || f.size > cfg.storage.max_file_size_bytes
+        {
+            return Err(LifelineError::Integrity(format!(
+                "outside current capture policy: {}",
+                f.path
+            )));
+        }
         let rel = validate_relative_path(&f.path)?;
         verify_no_symlink_components(project_root, &rel)?;
         let abs = project_root.join(rel);
@@ -112,10 +125,19 @@ pub fn plan_restore(
                 });
             }
             EntryKind::File => {
+                if fs::metadata(&abs)
+                    .map_err(|e| LifelineError::from_io("stat restore target", e))?
+                    .len()
+                    > cfg.storage.max_file_size_bytes
+                {
+                    return Err(LifelineError::Integrity(
+                        "restore target exceeds backup limit".into(),
+                    ));
+                }
                 let bytes = fs::read(&abs)
                     .map_err(|e| LifelineError::from_io("failed to read target file", e))?;
                 let digest = sha256_bytes(&bytes);
-                if digest == f.digest {
+                if digest == f.digest && crate::snapshot::is_executable(&abs) == f.executable {
                     unchanged_count += 1;
                     items.push(RestorePlanItem {
                         path: f.path.clone(),
@@ -144,6 +166,11 @@ pub fn plan_restore(
         }
     }
 
+    if filter.as_ref().is_some_and(|s| s.len() != items.len()) {
+        return Err(LifelineError::InvalidInput(
+            "requested path absent from checkpoint".into(),
+        ));
+    }
     Ok(RestorePlan {
         checkpoint_id: target.id.clone(),
         label: target.label.clone(),
@@ -170,11 +197,36 @@ pub fn apply_restore(
     selective_paths: &[String],
 ) -> Result<(RestorePlan, RestoreJournal), LifelineError> {
     let target = verify_checkpoint(project_root, query)?;
-    let plan = plan_restore(project_root, &target, selective_paths)?;
+    apply_selected(project_root, cfg, &target, selective_paths, &[])
+}
+
+fn apply_selected(
+    project_root: &Path,
+    cfg: &Config,
+    target: &Manifest,
+    selective_paths: &[String],
+    remove: &[CreatedFileRecord],
+) -> Result<(RestorePlan, RestoreJournal), LifelineError> {
+    let plan = plan_restore(project_root, cfg, target, selective_paths)?;
 
     let recovery_label = format!("auto: before restoring {}", target.id);
     let recovery = create_checkpoint(project_root, cfg, &recovery_label)?;
 
+    verify_checkpoint(project_root, &recovery.id)?;
+    let replaced: Vec<_> = plan
+        .items
+        .iter()
+        .filter(|i| i.action == RestoreActionKind::Replace)
+        .map(|i| i.path.clone())
+        .collect();
+    if replaced
+        .iter()
+        .any(|p| !recovery.files.iter().any(|f| &f.path == p))
+    {
+        return Err(LifelineError::Integrity(
+            "missing recovery data for replacement".into(),
+        ));
+    }
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -211,6 +263,11 @@ pub fn apply_restore(
         recovery_checkpoint: recovery.id,
         completed_at_unix: ts,
         restored_files: 0,
+        timestamp_ns: SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u64,
+        replaced: Some(replaced),
         created_files,
     };
     write_journal(project_root, &journal)?;
@@ -241,6 +298,11 @@ pub fn apply_restore(
             let bpath = blob_path(project_root, &f.digest)?;
             let data = fs::read(&bpath)
                 .map_err(|e| LifelineError::from_io("failed to read blob for restore", e))?;
+            if sha256_bytes(&data) != f.digest {
+                return Err(LifelineError::Integrity(
+                    "blob changed before restore".into(),
+                ));
+            }
             replace_file_atomic(parent, &abs, "restore", &data, f.executable)?;
 
             // Post-restore digest verification.
@@ -253,6 +315,24 @@ pub fn apply_restore(
                 )));
             }
             restored_files += 1;
+        }
+        for rec in remove {
+            let rel = validate_relative_path(&rec.path)?;
+            verify_no_symlink_components(project_root, &rel)?;
+            let abs = project_root.join(rel);
+            if inspect_entry(&abs)? == EntryKind::File
+                && recovery
+                    .files
+                    .iter()
+                    .any(|f| f.path == rec.path && f.digest == rec.digest)
+                && sha256_bytes(
+                    &fs::read(&abs)
+                        .map_err(|e| LifelineError::from_io("inspect recreated file", e))?,
+                ) == rec.digest
+            {
+                fs::remove_file(abs)
+                    .map_err(|e| LifelineError::from_io("undo file creation", e))?;
+            }
         }
         Ok(())
     })();
@@ -286,8 +366,11 @@ pub fn undo_last_restore(
         .filter_map(|e| e.ok())
     {
         if entry.path().extension().and_then(|s| s.to_str()) == Some("json") {
-            let raw = fs::read_to_string(entry.path())
-                .map_err(|e| LifelineError::from_io("failed to read journal", e))?;
+            let raw = crate::fs_safety::read_regular_file_limited(
+                &entry.path(),
+                "journal",
+                crate::store::MAX_MANIFEST_BYTES,
+            )?;
             let j: RestoreJournal = serde_json::from_str(&raw)
                 .map_err(|e| LifelineError::Integrity(format!("corrupt journal: {e}")))?;
             if j.status == JournalStatus::Completed {
@@ -295,27 +378,51 @@ pub fn undo_last_restore(
             }
         }
     }
-    journals.sort_by_key(|j| (j.completed_at_unix, j.op_id.clone()));
+    journals.sort_by_key(|j| (j.completed_at_unix, j.timestamp_ns, j.op_id.clone()));
     let last = journals.last().ok_or_else(|| {
         LifelineError::InvalidInput("no eligible completed restoration found to undo".to_string())
     })?;
 
-    let (plan, journal) = apply_restore(project_root, cfg, &last.recovery_checkpoint, &[])?;
-
-    // Remove files that the original restoration recreated ONLY IF they still match
-    // the exact digest written by that restoration (never remove user-modified files).
+    let paths = last.replaced.as_ref().ok_or_else(|| {
+        LifelineError::InvalidInput(format!(
+            "legacy journal lacks path selection. Inspect recovery checkpoint {}",
+            last.recovery_checkpoint
+        ))
+    })?;
+    let mut recovery = verify_checkpoint(project_root, &last.recovery_checkpoint)?;
+    let original = verify_checkpoint(project_root, &last.target_checkpoint)?;
     for rec in &last.created_files {
-        let rel = validate_relative_path(&rec.path)?;
-        verify_no_symlink_components(project_root, &rel)?;
-        let abs = project_root.join(&rel);
-        if inspect_entry(&abs)? == EntryKind::File {
-            let bytes = fs::read(&abs)
-                .map_err(|e| LifelineError::from_io("failed to inspect recreated file", e))?;
-            if sha256_bytes(&bytes) == rec.digest {
-                let _ = fs::remove_file(&abs);
-            }
+        if !original
+            .files
+            .iter()
+            .any(|f| f.path == rec.path && f.digest == rec.digest)
+            || recovery.files.iter().any(|f| f.path == rec.path)
+        {
+            return Err(LifelineError::Integrity(
+                "invalid journal creation record".into(),
+            ));
         }
     }
-
-    Ok((plan, journal))
+    recovery.files.retain(|f| paths.contains(&f.path));
+    if recovery.files.len() != paths.len() {
+        return Err(LifelineError::Integrity("invalid replacement list".into()));
+    }
+    for f in &recovery.files {
+        let rel = validate_relative_path(&f.path)?;
+        verify_no_symlink_components(project_root, &rel)?;
+        let abs = project_root.join(rel);
+        let current =
+            fs::read(&abs).map_err(|e| LifelineError::from_io("inspect undo target", e))?;
+        if !original.files.iter().any(|o| {
+            o.path == f.path
+                && o.digest == sha256_bytes(&current)
+                && o.executable == crate::snapshot::is_executable(&abs)
+        }) {
+            return Err(LifelineError::Integrity(format!(
+                "file changed since restore: {}",
+                f.path
+            )));
+        }
+    }
+    apply_selected(project_root, cfg, &recovery, &[], &last.created_files)
 }

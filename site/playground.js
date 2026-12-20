@@ -27,7 +27,7 @@
         "README.md": "# Demo App\nWorking baseline.\n",
       },
       checkpoints: [],
-      forks: {},
+      forks: Object.create(null),
       lastRestoreBackup: null,
       seq: 1,
     };
@@ -152,7 +152,8 @@
         return;
       }
       state.lastRestoreBackup = cloneFiles(state.files);
-      state.files = cloneFiles(cp.files);
+      state.checkpoints.push({id:nextCpId(), label:"Pre-restore", files:cloneFiles(state.files)});
+      Object.assign(state.files, cp.files);
       appendLine(`[OK] Restored ${cp.id} ("${cp.label}")\n     Recovery backup saved. Run \`lifeline undo\` to reverse.`);
       return;
     }
@@ -168,7 +169,7 @@
     }
     if (cmd.startsWith("lifeline fork ")) {
       const name = cmd.split(/\s+/)[2];
-      if (!name || !/^[A-Za-z0-9_-]+$/.test(name)) {
+      if (!name || name.length > 64 || Object.hasOwn(state.forks,name) || !/^[A-Za-z0-9_-]+$/.test(name)) {
         appendLine("[ERR] Invalid workspace name (use letters, digits, '-', '_').");
         return;
       }

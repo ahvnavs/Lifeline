@@ -1,10 +1,10 @@
 use crate::error::LifelineError;
 use crate::fs_safety::{inspect_entry, EntryKind};
+use crate::fs_safety::{read_regular_file_limited, replace_file_atomic};
 use crate::policy::SecurityPolicy;
 use crate::store::store_dir;
 use serde::{Deserialize, Serialize};
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -34,8 +34,7 @@ pub fn append_audit_event(
     detail: &str,
 ) -> Result<(), LifelineError> {
     let dir = store_dir(project_root);
-    fs::create_dir_all(&dir)
-        .map_err(|e| LifelineError::from_io("failed to create store dir", e))?;
+    let _guard = crate::store::writer_lock(project_root, "audit.lock")?;
     let path = audit_path(project_root);
     let rec = AuditEvent {
         timestamp_unix: SystemTime::now()
@@ -51,14 +50,14 @@ pub fn append_audit_event(
     };
     let line = serde_json::to_string(&rec)
         .map_err(|e| LifelineError::Internal(format!("failed to serialize audit event: {e}")))?;
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
-        .map_err(|e| LifelineError::from_io("failed to open audit.jsonl", e))?;
-    writeln!(file, "{line}")
-        .map_err(|e| LifelineError::from_io("failed to append audit event", e))?;
-    Ok(())
+    let mut data = if inspect_entry(&path)? == EntryKind::Missing {
+        String::new()
+    } else {
+        read_regular_file_limited(&path, "audit", 16 << 20)?
+    };
+    data.push_str(&line);
+    data.push('\n');
+    replace_file_atomic(&dir, &path, "audit", data.as_bytes(), false)
 }
 
 pub fn read_audit_events(project_root: &Path) -> Result<Vec<AuditEvent>, LifelineError> {
@@ -66,8 +65,7 @@ pub fn read_audit_events(project_root: &Path) -> Result<Vec<AuditEvent>, Lifelin
     if inspect_entry(&path)? == EntryKind::Missing {
         return Ok(Vec::new());
     }
-    let raw = fs::read_to_string(&path)
-        .map_err(|e| LifelineError::from_io("failed to read audit.jsonl", e))?;
+    let raw = read_regular_file_limited(&path, "audit", 16 << 20)?;
     let mut events = Vec::new();
     for line in raw.lines() {
         if line.trim().is_empty() {

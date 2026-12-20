@@ -239,3 +239,4 @@ footer.site-footer {
   color: var(--ink-muted);
   font-size: 0.92rem;
 }
+.term-input { min-width: 0; } .code-block, .term-output { overflow-wrap: anywhere; }

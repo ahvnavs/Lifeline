@@ -38,6 +38,8 @@ pub struct Manifest {
     pub id: String,
     pub project_id: String,
     pub created_at_unix: u64,
+    #[serde(default)]
+    pub created_at_nanos: u32,
     pub label: String,
     pub parent_id: Option<String>,
     pub consistency: CaptureConsistency,
@@ -77,6 +79,18 @@ pub struct DiffReport {
 /// Validates that a relative manifest path has no absolute prefix, parent traversal (`..`),
 /// or empty components.
 pub fn validate_relative_path(rel: &str) -> Result<PathBuf, LifelineError> {
+    if rel.contains(['\\', ':'])
+        || rel.split('/').any(|part| {
+            part.is_empty()
+                || part.ends_with([' ', '.'])
+                || part.eq_ignore_ascii_case(".git")
+                || part.eq_ignore_ascii_case(".lifeline")
+        })
+    {
+        return Err(LifelineError::Integrity(format!(
+            "unsafe or reserved path: {rel}"
+        )));
+    }
     if rel.is_empty() {
         return Err(LifelineError::Integrity(
             "manifest contains empty path".to_string(),
@@ -114,7 +128,10 @@ pub fn validate_relative_path(rel: &str) -> Result<PathBuf, LifelineError> {
 pub fn is_excluded(rel_path: &str, is_dir: bool, patterns: &[String]) -> bool {
     let base = rel_path.rsplit('/').next().unwrap_or(rel_path);
     // Always exclude Lifeline metadata and Git internals.
-    if rel_path == ".lifeline"
+    if rel_path
+        .split('/')
+        .any(|p| p.eq_ignore_ascii_case(".git") || p.eq_ignore_ascii_case(".lifeline"))
+        || rel_path == ".lifeline"
         || rel_path.starts_with(".lifeline/")
         || rel_path == ".git"
         || rel_path.starts_with(".git/")
@@ -148,7 +165,7 @@ pub fn is_excluded(rel_path: &str, is_dir: bool, patterns: &[String]) -> bool {
     false
 }
 
-fn is_executable(path: &Path) -> bool {
+pub(crate) fn is_executable(path: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -178,8 +195,8 @@ fn walk_project(
 ) -> Result<(), LifelineError> {
     let mut entries: Vec<_> = fs::read_dir(dir)
         .map_err(|e| LifelineError::from_io(&format!("failed to read {}", dir.display()), e))?
-        .filter_map(|e| e.ok())
-        .collect();
+        .collect::<Result<_, _>>()
+        .map_err(|e| LifelineError::from_io("enumerating project", e))?;
     entries.sort_by_key(|e| e.file_name());
 
     for entry in entries {
@@ -192,6 +209,11 @@ fn walk_project(
                 .push(rel.to_string_lossy().into_owned());
             continue;
         };
+        #[cfg(unix)]
+        if rel_str.contains('\\') {
+            out.unsupported_paths.push(rel_str.into());
+            continue;
+        }
         let norm = rel_str.replace('\\', "/");
 
         let kind = inspect_entry(&path)?;
@@ -230,6 +252,7 @@ pub fn create_checkpoint(
     cfg: &Config,
     label: &str,
 ) -> Result<Manifest, LifelineError> {
+    let _guard = crate::store::writer_lock(project_root, "capture.lock")?;
     let state = load_state(&project_root.join(".lifeline/state.json"))?;
     let existing = list_checkpoints(project_root)?;
     let parent_id = existing.last().map(|m| m.id.clone());
@@ -289,6 +312,7 @@ pub fn create_checkpoint(
         id: id.clone(),
         project_id: state.project_id,
         created_at_unix,
+        created_at_nanos,
         label: label.to_string(),
         parent_id,
         consistency: CaptureConsistency::Complete,
@@ -314,10 +338,17 @@ pub fn validate_manifest(m: &Manifest) -> Result<(), LifelineError> {
             m.schema_version
         )));
     }
+    if m.consistency != CaptureConsistency::Complete
+        || m.files.iter().try_fold(0u64, |n, f| n.checked_add(f.size)) != Some(m.total_bytes)
+    {
+        return Err(LifelineError::Integrity(
+            "incomplete or inconsistent manifest".into(),
+        ));
+    }
     let mut seen = BTreeSet::new();
     for f in &m.files {
         let _ = validate_relative_path(&f.path)?;
-        if !seen.insert(&f.path) {
+        if !seen.insert(f.path.to_lowercase()) {
             return Err(LifelineError::Integrity(format!(
                 "duplicate path in manifest: {}",
                 f.path
@@ -339,23 +370,35 @@ pub fn list_checkpoints(project_root: &Path) -> Result<Vec<Manifest>, LifelineEr
         return Ok(Vec::new());
     }
     let mut manifests = Vec::new();
-    for entry in fs::read_dir(&dir)
-        .map_err(|e| LifelineError::from_io("failed to read manifests dir", e))?
-        .filter_map(|e| e.ok())
+    for entry in
+        fs::read_dir(&dir).map_err(|e| LifelineError::from_io("failed to read manifests dir", e))?
     {
+        let entry = entry.map_err(|e| LifelineError::from_io("enumerating manifests", e))?;
         let name = entry.file_name().to_string_lossy().into_owned();
         if let Some(id) = name.strip_suffix(".json") {
             let raw = read_manifest_raw(project_root, id)?;
             let m: Manifest = serde_json::from_str(&raw)
                 .map_err(|e| LifelineError::Integrity(format!("corrupt manifest {id}: {e}")))?;
+            validate_manifest(&m)?;
+            if m.id != id
+                || m.project_id
+                    != load_state(&project_root.join(".lifeline/state.json"))?.project_id
+            {
+                return Err(LifelineError::Integrity(
+                    "manifest identity mismatch".into(),
+                ));
+            }
             manifests.push(m);
         }
     }
-    manifests.sort_by_key(|m| (m.created_at_unix, m.id.clone()));
+    manifests.sort_by_key(|m| (m.created_at_unix, m.created_at_nanos, m.id.clone()));
     Ok(manifests)
 }
 
 pub fn resolve_checkpoint(project_root: &Path, query: &str) -> Result<Manifest, LifelineError> {
+    if query.is_empty() {
+        return Err(LifelineError::InvalidInput("empty checkpoint id".into()));
+    }
     let all = list_checkpoints(project_root)?;
     let matches: Vec<_> = all
         .into_iter()

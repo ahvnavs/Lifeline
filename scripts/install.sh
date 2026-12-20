@@ -13,13 +13,9 @@ if [ -z "$VERSION" ]; then
   exit 1
 fi
 
-case "$VERSION" in
-  v[0-9]*.[0-9]*.[0-9]*) ;;
-  *)
-    echo "Error: invalid version '$VERSION' (expected format vX.Y.Z)" >&2
-    exit 1
-    ;;
-esac
+echo "$VERSION" | grep -Eq '^v[0-9]+[.][0-9]+[.][0-9]+$' || exit 1
+case "$VERSION" in *[!v0-9.]*) exit 1;; esac
+case "$INSTALL_DIR" in /*) ;; *) exit 1;; esac
 
 OS="$(uname -s)"
 ARCH="$(uname -m)"
@@ -27,7 +23,7 @@ ARCH="$(uname -m)"
 case "$OS-$ARCH" in
   Linux-x86_64)   ARCHIVE="lifeline-linux-x86_64.tar.gz" ;;
   Darwin-arm64)   ARCHIVE="lifeline-macos-aarch64.tar.gz" ;;
-  Darwin-x86_64)  ARCHIVE="lifeline-macos-x86_64.tar.gz" ;;
+
   *)
     echo "Error: unsupported platform $OS-$ARCH" >&2
     exit 1
@@ -46,17 +42,20 @@ echo "Verifying SHA-256 checksum..."
 (
   cd "$TMP_DIR"
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum -c "$ARCHIVE.sha256"
+    hash=$(sha256sum "$ARCHIVE")
   else
-    shasum -a 256 -c "$ARCHIVE.sha256"
+    hash=$(shasum -a 256 "$ARCHIVE")
   fi
+  test "$hash" = "$(cat "$ARCHIVE.sha256")" || { echo "Checksum mismatch" >&2; exit 1; }
 )
-
-tar -xzf "$TMP_DIR/$ARCHIVE" -C "$TMP_DIR" lifeline
 mkdir -p "$INSTALL_DIR"
-mv "$TMP_DIR/lifeline" "$INSTALL_DIR/lifeline.new"
-chmod 755 "$INSTALL_DIR/lifeline.new"
-mv "$TMP_DIR/lifeline.new" "$INSTALL_DIR/lifeline" 2>/dev/null || mv "$INSTALL_DIR/lifeline.new" "$INSTALL_DIR/lifeline"
+stage=$(mktemp -d "$INSTALL_DIR/.lifeline.XXXXXXXX")
+trap 'rm -rf "$TMP_DIR" "$stage"' EXIT
+tar -xOzf "$TMP_DIR/$ARCHIVE" lifeline > "$stage/lifeline"
+test -s "$stage/lifeline"
+chmod 755 "$stage/lifeline"
+test ! -d "$INSTALL_DIR/lifeline"
+ln "$stage/lifeline" "$INSTALL_DIR/lifeline"
 
 echo "Installed lifeline to $INSTALL_DIR/lifeline"
 echo "If not on PATH, add: export PATH=\"$INSTALL_DIR:\$PATH\""

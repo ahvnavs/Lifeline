@@ -36,6 +36,7 @@ fn print_json<T: Serialize>(value: &T) -> Result<(), LifelineError> {
 
 fn require_project(cwd: &Path) -> Result<(PathBuf, Config), LifelineError> {
     let root = discover_project_root(cwd).ok_or(LifelineError::NotInitialized)?;
+    lifeline_cli::store::check_layout(&root)?;
     let cfg = Config::load_from_path(&root.join(LIFELINE_DIR).join("config.toml"))?;
     Ok((root, cfg))
 }
@@ -45,6 +46,19 @@ fn run() -> Result<Option<i32>, LifelineError> {
     let cwd = env::current_dir()
         .map_err(|e| LifelineError::from_io("failed to determine current directory", e))?;
 
+    let _mutation = if matches!(
+        &cli.command,
+        Commands::Restore { dry_run: false, .. }
+            | Commands::Undo
+            | Commands::Accept { dry_run: false, .. }
+            | Commands::Discard { dry_run: false, .. }
+            | Commands::Fork { .. }
+    ) {
+        let (root, _) = require_project(&cwd)?;
+        Some(lifeline_cli::store::writer_lock(&root, "mutation.lock")?)
+    } else {
+        None
+    };
     match cli.command {
         Commands::Doctor => {
             let report = probe_all();
@@ -172,7 +186,7 @@ fn run() -> Result<Option<i32>, LifelineError> {
             let (root, cfg) = require_project(&cwd)?;
             if dry_run {
                 let target = verify_checkpoint(&root, &checkpoint)?;
-                let plan = plan_restore(&root, &target, &paths)?;
+                let plan = plan_restore(&root, &cfg, &target, &paths)?;
                 if cli.json {
                     print_json(&plan)?;
                 } else {
@@ -229,7 +243,14 @@ fn run() -> Result<Option<i32>, LifelineError> {
                     rec.id
                 );
             }
-            return Ok(rec.exit_code);
+            if rec.final_checkpoint.is_none() {
+                eprintln!(
+                    "Final checkpoint failed: {}",
+                    rec.error.as_deref().unwrap_or("unknown error")
+                );
+                return Ok(Some(rec.exit_code.filter(|c| *c != 0).unwrap_or(8)));
+            }
+            return Ok(Some(rec.exit_code.unwrap_or(1)));
         }
         Commands::Policy { action, profile } => {
             let (root, _cfg) = require_project(&cwd)?;
@@ -403,20 +424,24 @@ fn run() -> Result<Option<i32>, LifelineError> {
             }
         }
         Commands::Ui { snapshot, theme } => {
+            let kind = if cli.no_color || env::var_os("NO_COLOR").is_some() {
+                ThemeKind::Monochrome
+            } else {
+                match theme.as_str() {
+                    "light" => ThemeKind::Light,
+                    "mono" | "monochrome" => ThemeKind::Monochrome,
+                    _ => ThemeKind::Dark,
+                }
+            };
             if snapshot {
-                let kind = if cli.no_color || env::var_os("NO_COLOR").is_some() {
-                    ThemeKind::Monochrome
-                } else {
-                    match theme.as_str() {
-                        "light" => ThemeKind::Light,
-                        "mono" | "monochrome" => ThemeKind::Monochrome,
-                        _ => ThemeKind::Dark,
-                    }
-                };
                 let text = render_snapshot(&cwd, 80, 24, kind, Screen::Overview)?;
                 print!("{text}");
             } else {
-                run_dashboard(&cwd, cli.no_color)?;
+                run_dashboard(
+                    &cwd,
+                    kind,
+                    cli.no_color || env::var_os("NO_COLOR").is_some(),
+                )?;
             }
         }
         Commands::Sessions => {
@@ -517,7 +542,9 @@ fn run() -> Result<Option<i32>, LifelineError> {
                 };
                 if changed {
                     let cp = create_checkpoint(&root, &cfg, "watch: automatic checkpoint")?;
-                    if !cli.json {
+                    if cli.json {
+                        println!("{}", serde_json::json!({"checkpoint":cp.id}));
+                    } else {
                         println!("[OK] Watch checkpoint saved: {}", cp.id);
                     }
                     last = Some(cp);

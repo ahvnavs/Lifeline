@@ -1,10 +1,10 @@
 # Lifeline
 
-> Code fearlessly. Break nothing permanently.
+> Save a checkpoint before a coding session.
 
 **Lifeline** is a local-first, open-source recovery and experimentation toolkit for AI-assisted software development (and ordinary terminal workflows).
 
-**Status:** Release candidate (`0.1.0-dev`). Not yet published to public package registries.
+**Status:** See [published archives](https://github.com/ahvnavs/Lifeline/releases) for Linux x86_64, Apple Silicon and Windows x86_64.
 
 ## Implemented Commands
 
@@ -20,7 +20,7 @@
 - `lifeline undo [--json]` — Reverse the most recent restoration.
 
 ### Sessions, Watch & Storage
-- `lifeline run [--profile <name>] <executable> [args...]` — Wrap any command with mandatory pre/post checkpoints (no shell, preserves exit code, never persists env vars or args).
+- `lifeline run [--profile <name>] <executable> [args...]` — Wrap any command with mandatory pre-checkpoint and attempted post-checkpoint (no shell, preserves exit code, never persists env vars or args).
 - `lifeline sessions [--json]` / `lifeline session <id> [--json]` — Inspect recorded sessions.
 - `lifeline watch [--interval <secs>] [--max-ticks <n>]` — Polling automatic checkpoint watcher.
 - `lifeline storage [--json]` — Logical/physical bytes, deduplication savings, orphaned blobs.
@@ -49,8 +49,25 @@ cargo test --locked --all-targets --all-features
 cargo build --locked --release
 ```
 
-See [docs/development/capability-matrix.md](docs/development/capability-matrix.md) for the full verified capability inventory.
+See [docs/development/capability-matrix.md](docs/development/capability-matrix.md) for the capability inventory.
 
 ## License
 
 MIT — Copyright (c) 2026 Abhinav Sharma.
+
+## First recovery
+
+Build with current stable Rust using `cargo install --locked --path .` in this checkout.
+In your own trusted project, add `.lifeline/` to your Git exclusions, review sensitive files, run
+`lifeline init`, then `lifeline checkpoint working`. Save the printed ID.
+After editing, replace ID in `lifeline diff ID`, `lifeline restore ID --dry-run`
+and finally `lifeline restore ID`. Use `lifeline undo` to reverse the last completed restore.
+Legacy journals lack selection data and require manual recovery from the printed backup ID.
+
+Stop other writers first. Checkpoints are local plaintext copies of regular files.
+Empty directories, symlinks and files over 50 MiB by default are skipped.
+Git ignores do not apply. Review .lifeline/config.toml before capturing secrets.
+File modes are reduced to executable status on Unix. New files survive restore.
+Sessions run from the project root with your full privileges. In JSON mode child stdout
+is discarded. A killed wrapper can leave a running record and no final checkpoint.
+No profile currently provides OS isolation. External actions cannot be undone.

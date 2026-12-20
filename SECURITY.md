@@ -1,6 +1,6 @@
 # Security Policy
 
-Lifeline is in early foundation development (Milestone 1). It currently only inspects host capabilities and initializes local `.lifeline/` metadata; it does not yet enforce OS sandboxing or restore files.
+Lifeline restores supported files in trusted projects. No OS sandbox is active. Do not trust unreviewed metadata or allow concurrent untrusted writers. Path checks cannot prevent races between inspection and use. Keep independent backups.
 
 ## Reporting a Vulnerability
 
