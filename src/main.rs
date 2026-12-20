@@ -4,8 +4,10 @@ use lifeline_cli::cli::{Cli, Commands};
 use lifeline_cli::config::Config;
 use lifeline_cli::error::LifelineError;
 use lifeline_cli::output::{render_doctor, render_init, render_status};
+use lifeline_cli::policy::{all_profiles, resolve_policy};
 use lifeline_cli::project::{discover_project_root, init_project, load_status, LIFELINE_DIR};
 use lifeline_cli::restore::{apply_restore, plan_restore, undo_last_restore};
+use lifeline_cli::security::{enforce_or_fail_closed, read_audit_events};
 use lifeline_cli::session::{list_sessions, resolve_session, run_command_session};
 use lifeline_cli::snapshot::{
     create_checkpoint, diff_manifests, diff_working_tree, list_checkpoints, resolve_checkpoint,
@@ -197,8 +199,14 @@ fn run() -> Result<Option<i32>, LifelineError> {
                 );
             }
         }
-        Commands::Run { executable, args } => {
+        Commands::Run {
+            profile,
+            executable,
+            args,
+        } => {
             let (root, cfg) = require_project(&cwd)?;
+            let policy = resolve_policy(&root, profile.as_deref())?;
+            enforce_or_fail_closed(&root, &policy)?;
             let rec = run_command_session(&root, &cfg, &executable, &args, cli.json)?;
             if cli.json {
                 print_json(&rec)?;
@@ -216,6 +224,56 @@ fn run() -> Result<Option<i32>, LifelineError> {
                 );
             }
             return Ok(rec.exit_code);
+        }
+        Commands::Policy { action, profile } => {
+            let (root, _cfg) = require_project(&cwd)?;
+            match action.as_str() {
+                "profiles" => {
+                    let list = all_profiles();
+                    if cli.json {
+                        print_json(&list)?;
+                    } else {
+                        for p in list {
+                            println!(
+                                "{:<15}  writes={}  network={:?}  enforce={}",
+                                p.profile.as_str(),
+                                p.project_write,
+                                p.network,
+                                p.require_enforcement
+                            );
+                        }
+                    }
+                }
+                "show" | "explain" | "validate" => {
+                    let p = resolve_policy(&root, profile.as_deref())?;
+                    if cli.json {
+                        print_json(&p)?;
+                    } else {
+                        println!("{}", p.explain());
+                    }
+                }
+                other => {
+                    return Err(LifelineError::InvalidInput(format!(
+                        "unknown policy action '{other}' (expected: show, profiles, validate, explain)"
+                    )));
+                }
+            }
+        }
+        Commands::Audit => {
+            let (root, _cfg) = require_project(&cwd)?;
+            let events = read_audit_events(&root)?;
+            if cli.json {
+                print_json(&events)?;
+            } else if events.is_empty() {
+                println!("No audit events recorded yet.");
+            } else {
+                for ev in events {
+                    println!(
+                        "{}  {}  profile={}  enforced={}  {}",
+                        ev.timestamp_unix, ev.event, ev.profile, ev.enforced, ev.detail
+                    );
+                }
+            }
         }
         Commands::Sessions => {
             let (root, _cfg) = require_project(&cwd)?;

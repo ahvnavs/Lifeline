@@ -66,12 +66,26 @@ pub enum Commands {
     Undo,
     /// Run a coding agent or command with automatic before/after checkpoints.
     Run {
+        /// Security profile (recovery-only, guarded, offline, read-only).
+        #[arg(long)]
+        profile: Option<String>,
         /// Executable to run (e.g. codex, claude, gemini, agy, or any command).
         executable: String,
         /// Arguments passed verbatim to the executable (no shell interpolation).
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Inspect and validate security policies and built-in profiles.
+    Policy {
+        /// Action: show, profiles, validate, or explain.
+        #[arg(default_value = "show")]
+        action: String,
+        /// Optional profile name for show/explain.
+        #[arg(long)]
+        profile: Option<String>,
+    },
+    /// View local security audit events.
+    Audit,
     /// List recorded sessions in chronological order.
     Sessions,
     /// Inspect a recorded session by identifier or unambiguous prefix.
