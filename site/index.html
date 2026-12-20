@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lifeline — Local-first recovery and experimentation for AI coding</title>
+  <meta name="description" content="Save working versions of your project, recover supported files after unsuccessful changes, and explore alternatives in independent workspaces.">
+  <meta property="og:title" content="Lifeline — Go ahead. Break things. Keep a way back.">
+  <meta property="og:description" content="Local-first, open-source recovery and experimentation toolkit for AI-assisted software development.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://ahvnavs.github.io/Lifeline/">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="#top">
+        <img src="assets/logo.svg" alt="" width="28" height="28">
+        <span>Lifeline</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#how-it-works">How it works</a>
+        <a href="#playground">Playground</a>
+        <a href="#install">Install</a>
+        <a href="#security">Security</a>
+        <a href="https://github.com/ahvnavs/Lifeline">GitHub</a>
+        <button type="button" id="theme-toggle" aria-label="Toggle light or dark theme">Theme</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="container">
+        <span class="eyebrow">Local-first &bull; Open source &bull; MIT License</span>
+        <h1>Go ahead. Break things.<br>Keep a way back.</h1>
+        <p class="lead">
+          Save working versions of your project, recover supported files after unsuccessful AI-assisted edits,
+          and explore alternatives in independent workspaces—without needing a paid API or cloud account.
+        </p>
+        <div class="actions">
+          <a class="btn btn-primary" href="#playground">Try the playground</a>
+          <a class="btn" href="#install">Build &amp; install</a>
+          <a class="btn" href="https://github.com/ahvnavs/Lifeline">View on GitHub</a>
+        </div>
+        <pre class="code-block"><code>$ lifeline init
+$ lifeline checkpoint "Working application"
+$ lifeline run codex
+$ lifeline restore cp_... --dry-run</code></pre>
+      </div>
+    </section>
+
+    <section id="how-it-works">
+      <div class="container">
+        <h2>How Lifeline works</h2>
+        <p class="section-sub">A simple loop designed for beginners and trusted by engineers.</p>
+        <div class="grid">
+          <div class="card">
+            <h3>1. Save</h3>
+            <p>Create SHA-256 content-addressed checkpoints of supported project files. Deduplicated locally under <code>.lifeline/</code>.</p>
+          </div>
+          <div class="card">
+            <h3>2. Experiment</h3>
+            <p>Run any command or coding agent with <code>lifeline run</code>, or create independent copies with <code>lifeline fork</code>.</p>
+          </div>
+          <div class="card">
+            <h3>3. Inspect</h3>
+            <p>Review what changed with <code>lifeline diff</code>, <code>lifeline compare</code>, or the 7-screen Ratatui dashboard (<code>lifeline ui</code>).</p>
+          </div>
+          <div class="card">
+            <h3>4. Recover or Accept</h3>
+            <p>Restore safely with <code>--dry-run</code> and automatic pre-restore backups, or accept non-conflicting experiment changes via three-way checks.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="playground">
+      <div class="container">
+        <h2>Interactive Playground</h2>
+        <p class="section-sub">
+          A safe, offline browser simulation of supported Lifeline commands. It never touches your files or executes real shell commands.
+        </p>
+        <div class="term-box">
+          <div class="term-bar">
+            <span>lifeline-playground (simulated)</span>
+            <button type="button" id="pg-reset" style="padding:0.2rem 0.6rem;font-size:0.8rem;">Reset</button>
+          </div>
+          <pre class="term-output" id="pg-output" aria-live="polite"></pre>
+          <form class="term-form" id="pg-form">
+            <label for="pg-input" class="skip-link">Simulated command input</label>
+            <span class="term-prompt" aria-hidden="true">$</span>
+            <input id="pg-input" class="term-input" type="text" autocomplete="off" placeholder="Try: lifeline init">
+            <button type="submit" class="btn btn-primary" style="padding:0.35rem 0.8rem;">Run</button>
+          </form>
+        </div>
+        <div class="chip-row" aria-label="Suggested commands">
+          <button type="button" class="chip" data-cmd="lifeline init">lifeline init</button>
+          <button type="button" class="chip" data-cmd='lifeline checkpoint "Working app"'>checkpoint</button>
+          <button type="button" class="chip" data-cmd="lifeline break-app">simulate break</button>
+          <button type="button" class="chip" data-cmd="lifeline diff">lifeline diff</button>
+          <button type="button" class="chip" data-cmd="lifeline restore cp_sim_0001">restore cp_sim_0001</button>
+          <button type="button" class="chip" data-cmd="lifeline undo">lifeline undo</button>
+          <button type="button" class="chip" data-cmd="lifeline fork exp-a">fork exp-a</button>
+          <button type="button" class="chip" data-cmd="lifeline run --profile guarded codex">test fail-closed</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="container">
+        <h2>Installation</h2>
+        <p class="section-sub">
+          <strong>Release preparation state:</strong> Public binary releases are not yet published to package registries. You can build directly from source with Rust (MSRV 1.85+).
+        </p>
+        <pre class="code-block"><code>git clone https://github.com/ahvnavs/Lifeline.git
+cd Lifeline
+cargo build --locked --release
+./target/release/lifeline --help</code></pre>
+      </div>
+    </section>
+
+    <section id="security">
+      <div class="container">
+        <h2>Security &amp; Honest Limitations</h2>
+        <div class="callout">
+          <div class="callout-title">Lifeline is not currently a verified operating-system sandbox.</div>
+          <p style="margin:0;">
+            Enforced profiles (<code>guarded</code>, <code>offline</code>, <code>read-only</code>) currently <strong>fail closed</strong> with exit code <code>4</code> without launching the command. Independent workspaces separate files but are <strong>not</strong> security sandboxes.
+          </p>
+        </div>
+        <div class="grid">
+          <div class="card">
+            <h3>What Lifeline protects</h3>
+            <p>Supported local project files via SHA-256 content-addressed checkpoints, symlink-checked metadata, atomic new-inode replacements, and mandatory pre-restore backups.</p>
+          </div>
+          <div class="card">
+            <h3>What Lifeline cannot undo</h3>
+            <p>External API calls, deployments, emails, payments, remote Git pushes, database mutations outside managed files, or system-wide changes.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      Lifeline &bull; MIT License &bull; Copyright (c) 2026 Abhinav Sharma &bull;
+      <a href="https://github.com/ahvnavs/Lifeline">GitHub Repository</a>
+    </div>
+  </footer>
+
+  <script src="playground.js"></script>
+</body>
+</html>

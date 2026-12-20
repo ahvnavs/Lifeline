@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Lifeline icon">
+  <rect width="64" height="64" rx="16" fill="#143C35"/>
+  <path d="M10 34H22L28 20L36 44L42 30H54" stroke="#5EEAD4" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="22" cy="34" r="3.5" fill="#99F6D4"/>
+  <circle cx="42" cy="30" r="3.5" fill="#99F6D4"/>
+</svg>
