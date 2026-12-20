@@ -165,8 +165,8 @@ fn paths_with_spaces_unicode_and_nested_discovery() {
     let json: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
     assert_eq!(json["initialized"], true);
     assert_eq!(
-        Path::new(json["project_root"].as_str().unwrap()),
-        project.as_path()
+        fs::canonicalize(Path::new(json["project_root"].as_str().unwrap())).unwrap(),
+        fs::canonicalize(project.as_path()).unwrap()
     );
 }
 
