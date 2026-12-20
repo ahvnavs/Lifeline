@@ -387,7 +387,7 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "lifeline-cli"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "clap",
  "crossterm",

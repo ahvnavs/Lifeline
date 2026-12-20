@@ -21,7 +21,7 @@ fn cli_help_and_version_succeed() {
         .output()
         .expect("run --version");
     assert!(ver.status.success());
-    assert!(String::from_utf8_lossy(&ver.stdout).contains("0.1.0-dev"));
+    assert!(String::from_utf8_lossy(&ver.stdout).contains("0.1.0"));
 }
 
 #[test]
@@ -52,7 +52,7 @@ fn doctor_human_and_json_output() {
     assert!(json_out.status.success());
     let parsed: serde_json::Value =
         serde_json::from_slice(&json_out.stdout).expect("valid doctor json");
-    assert_eq!(parsed["version"], "0.1.0-dev");
+    assert_eq!(parsed["version"], "0.1.0");
     assert!(parsed["isolation"].is_array());
     assert!(parsed["agents"].is_array());
 }
