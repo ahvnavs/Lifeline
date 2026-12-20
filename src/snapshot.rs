@@ -78,10 +78,32 @@ pub struct DiffReport {
 
 /// Validates that a relative manifest path has no absolute prefix, parent traversal (`..`),
 /// or empty components.
+pub(crate) fn device_name(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+        .is_some_and(|n| {
+            matches!(
+                n,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
+}
+
 pub fn validate_relative_path(rel: &str) -> Result<PathBuf, LifelineError> {
     if rel.contains(['\\', ':'])
         || rel.split('/').any(|part| {
-            part.is_empty()
+            device_name(part)
+                || part.is_empty()
                 || part.ends_with([' ', '.'])
                 || part.eq_ignore_ascii_case(".git")
                 || part.eq_ignore_ascii_case(".lifeline")

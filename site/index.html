@@ -27,7 +27,7 @@
         <a href="#install">Install</a>
         <a href="#security">Security</a>
         <a href="https://github.com/ahvnavs/Lifeline">GitHub</a>
-        <button type="button" id="theme-toggle" aria-label="Toggle light or dark theme">Theme</button>
+        <button type="button" id="theme-toggle" aria-label="Theme: toggle light or dark">Theme</button>
       </nav>
     </div>
   </header>
@@ -56,7 +56,7 @@ $ lifeline restore cp_... --dry-run</code></pre>
     <section id="how-it-works">
       <div class="container">
         <h2>How Lifeline works</h2>
-        <p class="section-sub">A simple loop designed for beginners and trusted by engineers.</p>
+        <p class="section-sub">Start with a checkpoint before editing.</p>
         <div class="grid">
           <div class="card">
             <h3>1. Save</h3>
@@ -89,7 +89,7 @@ $ lifeline restore cp_... --dry-run</code></pre>
             <span>lifeline-playground (simulated)</span>
             <button type="button" id="pg-reset" style="padding:0.2rem 0.6rem;font-size:0.8rem;">Reset</button>
           </div>
-          <pre class="term-output" id="pg-output" aria-live="polite"></pre>
+          <pre class="term-output" id="pg-output" tabindex="0" role="log" aria-label="Simulation output" aria-live="polite"></pre>
           <form class="term-form" id="pg-form">
             <label for="pg-input" class="skip-link">Simulated command input</label>
             <span class="term-prompt" aria-hidden="true">$</span>

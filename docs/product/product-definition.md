@@ -36,22 +36,13 @@ Lifeline does not claim to be the first snapshot tool or the first sandbox. Its 
 - **First use:** Run `lifeline doctor` to see what your machine actually supports, `lifeline init` to initialize local metadata safely, and `lifeline status` to confirm project state.
 - **Recurring use (planned Milestones 2–5):** Create named checkpoints before risky edits, wrap agent runs (`lifeline run <agent>`), inspect changes (`lifeline history`, `lifeline diff`), and safely restore (`lifeline restore <checkpoint>`) when needed.
 
-## 5. Minimum Viable Release (`v0.1.0`)
+## Current release
 
-The smallest genuinely useful release includes:
-- Safe `init`, `status`, `doctor`, versioned config, structured errors, and JSON output (Milestone 1 — **implemented**).
-- Content-addressed local snapshots, secret-aware default exclusions, `checkpoint`, `history`, `diff`, and safe conflict-checked `restore` / `undo` (Milestone 2 — **planned**).
+See the [capability matrix](../development/capability-matrix.md). OS isolation is unavailable.
 
-## 6. Longer-Term Capabilities
+## Adoption considerations
 
-- Automatic background watching & session tracking (Milestone 3).
-- Generic subprocess execution (`lifeline run`) and opt-in OS isolation backends with fail-closed semantics (Milestone 4).
-- Alternate timelines (`fork`, `compare`, `accept`, `discard`) (Milestone 5).
-- Interactive terminal UI built with Ratatui/Crossterm (Milestone 6).
-
-## 7. Reasons to Adopt vs. Reasons to Reject
-
-- **Adopt:** Works across all agents; preserves uncommitted files; honest about security; single native binary; local-first.
+- **Adopt:** Wraps directly executable commands; preserves uncommitted files; honest about security; single native binary; local-first.
 - **Reject:** If a developer already uses Jujutsu exclusively, already runs everything inside disposable VMs/containers, or wants cloud-synced backup (explicit non-goal).
 
 ## 8. Explicit Non-Goals

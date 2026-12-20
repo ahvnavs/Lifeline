@@ -1,6 +1,6 @@
 # Terminal Design System
 
-**Status:** Proposed design system (Milestone 1). Mockups below are **proposed interfaces** for future milestones; only `doctor`, `init`, `status`, `--help`, and `--version` are currently implemented.
+Historical mockups. For supported interactions see the capability matrix and CLI contract.
 
 ---
 

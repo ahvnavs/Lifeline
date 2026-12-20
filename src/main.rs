@@ -42,7 +42,13 @@ fn require_project(cwd: &Path) -> Result<(PathBuf, Config), LifelineError> {
 }
 
 fn run() -> Result<Option<i32>, LifelineError> {
-    let cli = Cli::parse();
+    let cli = Cli::try_parse().unwrap_or_else(|err| {
+        if err.use_stderr() && env::args_os().any(|a| a == "--json") {
+            let _ = print_json(&LifelineError::InvalidInput(err.to_string()).to_json());
+            std::process::exit(2)
+        }
+        err.exit()
+    });
     let cwd = env::current_dir()
         .map_err(|e| LifelineError::from_io("failed to determine current directory", e))?;
 
@@ -341,6 +347,7 @@ fn run() -> Result<Option<i32>, LifelineError> {
             let targets = if names.is_empty() {
                 list_workspaces(&root)?
                     .into_iter()
+                    .filter(|w| w.status != lifeline_cli::workspace::WorkspaceStatus::Discarded)
                     .map(|w| w.name)
                     .collect()
             } else {
@@ -433,9 +440,13 @@ fn run() -> Result<Option<i32>, LifelineError> {
                     _ => ThemeKind::Dark,
                 }
             };
-            if snapshot {
+            if snapshot || cli.json {
                 let text = render_snapshot(&cwd, 80, 24, kind, Screen::Overview)?;
-                print!("{text}");
+                if cli.json {
+                    print_json(&serde_json::json!({"snapshot":text}))?;
+                } else {
+                    print!("{text}");
+                }
             } else {
                 run_dashboard(
                     &cwd,
@@ -469,6 +480,9 @@ fn run() -> Result<Option<i32>, LifelineError> {
         Commands::Session { id } => {
             let (root, _cfg) = require_project(&cwd)?;
             let s = resolve_session(&root, &id)?;
+            if s.final_checkpoint.is_none() && !cli.json {
+                eprintln!("No final checkpoint recorded. The child may still be running. Check for active writers before inspecting the starting checkpoint with lifeline diff {}",s.initial_checkpoint);
+            }
             if cli.json {
                 print_json(&s)?;
             } else {
@@ -566,7 +580,7 @@ fn main() -> ExitCode {
         Ok(Some(code)) => ExitCode::from(code as u8),
         Ok(None) => ExitCode::SUCCESS,
         Err(err) => {
-            let wants_json = env::args().any(|a| a == "--json");
+            let wants_json = env::args_os().any(|a| a == "--json");
             if wants_json {
                 if let Ok(json) = serde_json::to_string_pretty(&err.to_json()) {
                     println!("{json}");

@@ -19,8 +19,7 @@ Lifeline is structured as a single Rust binary crate with clean internal module 
   - `serde` / `serde_json` / `toml` — strict, typed serialization and config validation.
   - `thiserror` — ergonomic, structured error types.
   - `tempfile` (dev-dependency) — isolated temporary directories for tests.
-- **Deferred dependencies (not added prematurely):**
-  - `rusqlite` (SQLite metadata index), `blake3`/`sha2` (content hashing), `walkdir`/`ignore` (traversal), `notify` (watching), `ratatui`/`crossterm` (TUI) — add only in the milestone that uses them.
+- SHA-256 uses sha2. The dashboard uses ratatui and crossterm.
 - **Git strategy:** Prefer shelling out to the system `git` binary via structured argv calls rather than bundling `libgit2` (`git2`), avoiding heavy C build dependencies and matching the user's actual Git config and version.
 
 ## 3. Data Flow (Milestone 1)
@@ -36,9 +35,4 @@ cli::Cli (clap)
     └── status  ──► project::load_status() + capabilities::probe() ──► output::{human,json}
 ```
 
-## 4. Future Extension Points
-
-- **Milestone 2:** `snapshot`, `store`, `restore` modules for content-addressed blobs, immutable manifests, and conflict-checked restoration.
-- **Milestone 3:** `watch` and `session` modules.
-- **Milestone 4:** `runner`, `isolation`, and `agent` modules (generic subprocess execution + optional adapters).
-- **Milestone 5:** `timeline` module (worktree/copy-based alternate timelines).
+Checkpoint, session, workspace and storage data flow is described in [the recovery contract](recovery-and-storage.md).

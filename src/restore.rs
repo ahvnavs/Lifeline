@@ -47,6 +47,8 @@ pub struct RestorePlan {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreatedFileRecord {
+    #[serde(default)]
+    pub executable: Option<bool>,
     pub path: String,
     pub digest: String,
 }
@@ -250,6 +252,7 @@ fn apply_selected(
                 .iter()
                 .find(|f| f.path == i.path)
                 .map(|f| CreatedFileRecord {
+                    executable: Some(f.executable),
                     path: f.path.clone(),
                     digest: f.digest.clone(),
                 })
@@ -321,6 +324,7 @@ fn apply_selected(
             verify_no_symlink_components(project_root, &rel)?;
             let abs = project_root.join(rel);
             if inspect_entry(&abs)? == EntryKind::File
+                && rec.executable == Some(crate::snapshot::is_executable(&abs))
                 && recovery
                     .files
                     .iter()
@@ -373,9 +377,7 @@ pub fn undo_last_restore(
             )?;
             let j: RestoreJournal = serde_json::from_str(&raw)
                 .map_err(|e| LifelineError::Integrity(format!("corrupt journal: {e}")))?;
-            if j.status == JournalStatus::Completed {
-                journals.push(j);
-            }
+            journals.push(j);
         }
     }
     journals.sort_by_key(|j| (j.completed_at_unix, j.timestamp_ns, j.op_id.clone()));
@@ -383,6 +385,12 @@ pub fn undo_last_restore(
         LifelineError::InvalidInput("no eligible completed restoration found to undo".to_string())
     })?;
 
+    if last.status != JournalStatus::Completed {
+        return Err(LifelineError::Integrity(format!(
+            "latest restore incomplete. Inspect recovery checkpoint {}",
+            last.recovery_checkpoint
+        )));
+    }
     let paths = last.replaced.as_ref().ok_or_else(|| {
         LifelineError::InvalidInput(format!(
             "legacy journal lacks path selection. Inspect recovery checkpoint {}",

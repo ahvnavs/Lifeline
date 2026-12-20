@@ -77,7 +77,7 @@ pub struct WorkspaceComparison {
 }
 
 pub fn validate_workspace_name(name: &str) -> Result<(), LifelineError> {
-    if name.is_empty() || name.len() > 64 {
+    if crate::snapshot::device_name(name) || name.is_empty() || name.len() > 64 {
         return Err(LifelineError::InvalidInput(
             "workspace name must be 1..=64 characters".to_string(),
         ));
@@ -239,6 +239,7 @@ fn scan_dir_digests(
     root: &Path,
     dir: &Path,
     patterns: &[String],
+    max_bytes: u64,
     out: &mut BTreeMap<String, (String, bool)>,
 ) -> Result<(), LifelineError> {
     if inspect_entry(dir)? != EntryKind::Directory {
@@ -253,14 +254,28 @@ fn scan_dir_digests(
         let Some(rel_str) = rel.to_str() else {
             continue;
         };
+        #[cfg(unix)]
+        if rel_str.contains('\\') {
+            return Err(LifelineError::Integrity("nonportable filename".into()));
+        }
         let norm = rel_str.replace('\\', "/");
         let kind = inspect_entry(&p)?;
         if is_excluded(&norm, kind == EntryKind::Directory, patterns) {
             continue;
         }
         match kind {
-            EntryKind::Directory => scan_dir_digests(root, &p, patterns, out)?,
+            EntryKind::Directory => scan_dir_digests(root, &p, patterns, max_bytes, out)?,
             EntryKind::File => {
+                validate_relative_path(&norm)?;
+                if fs::metadata(&p)
+                    .map_err(|e| LifelineError::from_io("stat comparison file", e))?
+                    .len()
+                    > max_bytes
+                {
+                    return Err(LifelineError::Integrity(format!(
+                        "comparison file exceeds capture limit: {norm}"
+                    )));
+                }
                 let bytes =
                     fs::read(&p).map_err(|e| LifelineError::from_io("failed to read file", e))?;
                 #[cfg(unix)]
@@ -293,7 +308,13 @@ pub fn compare_workspace(
         .map(|f| (f.path.as_str(), f))
         .collect();
     let mut ws_map = BTreeMap::new();
-    scan_dir_digests(&ws.path, &ws.path, &cfg.exclusions.patterns, &mut ws_map)?;
+    scan_dir_digests(
+        &ws.path,
+        &ws.path,
+        &cfg.exclusions.patterns,
+        cfg.storage.max_file_size_bytes,
+        &mut ws_map,
+    )?;
 
     let mut added = 0;
     let mut modified = 0;
@@ -343,10 +364,17 @@ pub fn plan_accept(
         project_root,
         project_root,
         &cfg.exclusions.patterns,
+        cfg.storage.max_file_size_bytes,
         &mut orig_map,
     )?;
     let mut ws_map = BTreeMap::new();
-    scan_dir_digests(&ws.path, &ws.path, &cfg.exclusions.patterns, &mut ws_map)?;
+    scan_dir_digests(
+        &ws.path,
+        &ws.path,
+        &cfg.exclusions.patterns,
+        cfg.storage.max_file_size_bytes,
+        &mut ws_map,
+    )?;
 
     let filter: Option<BTreeSet<String>> = if selective_paths.is_empty() {
         None

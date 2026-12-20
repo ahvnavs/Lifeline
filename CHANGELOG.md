@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+Preserve executable edits during undo, refuse stale undo after interrupted restore, validate portable paths and limit experiment scans. Improve JSON errors and dashboard output, installer publication and playground accessibility.
+
 ## 0.1.1
 
 Scoped undo, stricter metadata validation, serialized GC and capture, session exit and JSON fixes, dashboard cleanup and updated terminal dependencies. Older restore journals require manual selection of recovery files.

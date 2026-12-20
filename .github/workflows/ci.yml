@@ -48,6 +48,34 @@ jobs:
       - run: cargo test --locked --all-targets --all-features
       - run: cargo build --locked --release
       - if: runner.os != 'Windows'
-        run: python3 scripts/smoke.py target/release/lifeline 0.1.1
+        run: python3 scripts/smoke.py target/release/lifeline 0.1.2
       - if: runner.os == 'Windows'
-        run: python scripts/smoke.py target/release/lifeline.exe 0.1.1
+        run: python scripts/smoke.py target/release/lifeline.exe 0.1.2
+      - if: runner.os != 'Windows'
+        run: |
+          python3 scripts/assurance.py
+          python3 scripts/installer_checks.py
+      - if: runner.os == 'Windows'
+        run: |
+          python scripts/assurance.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/installer_checks.ps1
+      - if: runner.os == 'Linux'
+        run: |
+          python3 scripts/crash_lab.py
+          python3 scripts/terminal.py
+          python3 scripts/recovery_checks.py
+
+  accessibility:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          source "$RUNNER_TEMP/browser/bin/activate"
+          pip install playwright==1.66.1
+          playwright install chromium --only-shell
+          curl -fsSL https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz -o axe.tgz
+          tar -xOzf axe.tgz package/axe.min.js > axe.js
+          echo '29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c  axe.js' | sha256sum -c -
+          python scripts/accessibility.py axe.js

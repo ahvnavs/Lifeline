@@ -1,5 +1,7 @@
 # Development Roadmap
 
+Historical milestone plan. See capability-matrix.md for shipped behavior.
+
 ## Milestone 1: Foundation & Engineering Contracts *(Current)*
 - **Deliverables:** Repository structure, competitive & naming research, product/CLI/security/architecture/design docs, governance files, cross-platform CI workflow, Rust CLI (`--help`, `--version`, `doctor`, `init`, `status`), versioned config, structured errors, JSON output, permanent tests.
 - **Exit Gate:** Independent review before first commit.

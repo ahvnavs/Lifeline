@@ -35,8 +35,8 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 echo "Downloading $ARCHIVE ($VERSION)..."
-curl --fail --silent --show-error --location --max-time 60 -o "$TMP_DIR/$ARCHIVE" "$URL"
-curl --fail --silent --show-error --location --max-time 30 -o "$TMP_DIR/$ARCHIVE.sha256" "$URL.sha256"
+curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --max-time 60 -o "$TMP_DIR/$ARCHIVE" "$URL"
+curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --max-time 30 -o "$TMP_DIR/$ARCHIVE.sha256" "$URL.sha256"
 
 echo "Verifying SHA-256 checksum..."
 (
@@ -51,6 +51,9 @@ echo "Verifying SHA-256 checksum..."
 mkdir -p "$INSTALL_DIR"
 stage=$(mktemp -d "$INSTALL_DIR/.lifeline.XXXXXXXX")
 trap 'rm -rf "$TMP_DIR" "$stage"' EXIT
+listing=$(tar -tvzf "$TMP_DIR/$ARCHIVE" lifeline)
+test "$(printf '%s\n' "$listing" | wc -l)" -eq 1
+case "$listing" in -*) ;; *) echo "Expected a regular executable" >&2; exit 1;; esac
 tar -xOzf "$TMP_DIR/$ARCHIVE" lifeline > "$stage/lifeline"
 test -s "$stage/lifeline"
 chmod 755 "$stage/lifeline"

@@ -51,9 +51,9 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 "${{ matrix.archive }}").Hash.ToLower()
           "$hash  ${{ matrix.archive }}" | Out-File -Encoding ascii "${{ matrix.archive }}.sha256"
       - if: runner.os != 'Windows'
-        run: python3 scripts/smoke.py dist/lifeline 0.1.1
+        run: python3 scripts/smoke.py dist/lifeline 0.1.2
       - if: runner.os == 'Windows'
-        run: python scripts/smoke.py dist/lifeline.exe 0.1.1
+        run: python scripts/smoke.py dist/lifeline.exe 0.1.2
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.archive }}

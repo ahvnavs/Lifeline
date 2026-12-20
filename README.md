@@ -71,3 +71,9 @@ File modes are reduced to executable status on Unix. New files survive restore.
 Sessions run from the project root with your full privileges. In JSON mode child stdout
 is discarded. A killed wrapper can leave a running record and no final checkpoint.
 No profile currently provides OS isolation. External actions cannot be undone.
+
+## User-local binary installation
+
+Download [install.sh](scripts/install.sh) or [install.ps1](scripts/install.ps1) from the matching release tag and review it first. On Linux x86_64 or Apple Silicon use `LIFELINE_VERSION=v0.1.2 sh install.sh`. On Windows x86_64 use PowerShell 7 with `./install.ps1 -Version v0.1.2`. The installers verify the published SHA-256 and refuse existing binaries. For upgrades install into a fresh directory with LIFELINE_INSTALL_DIR or -InstallDir, test it and update PATH. Remove only the installed executable to uninstall. For Cargo installations use `cargo uninstall lifeline-cli`. Leave project metadata intact.
+
+If a session still says running, confirm the child and its descendants have stopped independently. No PID check can establish this reliably. Copy the project and metadata before inspecting the starting checkpoint. See [recovery](docs/architecture/recovery-and-storage.md) and the [CLI contract](docs/product/cli-design.md).

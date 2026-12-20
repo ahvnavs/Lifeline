@@ -1,6 +1,6 @@
 # Lifeline Capability Matrix
 
-**Version:** `0.1.1`
+**Version:** `0.1.2`
 **Last verified:** 2026-12-20
 
 | Capability | CLI / UI Surface | Module | Status | Notes |

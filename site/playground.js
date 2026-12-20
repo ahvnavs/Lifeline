@@ -13,7 +13,7 @@
     document.documentElement.setAttribute("data-theme", savedTheme);
   }
   themeBtn.addEventListener("click", () => {
-    const cur = document.documentElement.getAttribute("data-theme");
+    const cur = document.documentElement.getAttribute("data-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
     const next = cur === "dark" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", next);
     localStorage.setItem("lifeline-site-theme", next);
@@ -36,7 +36,7 @@
   let state = initialState();
 
   function appendLine(text) {
-    outputEl.textContent += text + "\n";
+    outputEl.append(document.createTextNode(text + "\n"));
     outputEl.scrollTop = outputEl.scrollHeight;
   }
 
