@@ -200,3 +200,136 @@ fn history_empty_state_and_undo_without_restore() {
     let undo = lifeline().current_dir(root).arg("undo").output().unwrap();
     assert_eq!(undo.status.code(), Some(2));
 }
+
+#[cfg(unix)]
+#[test]
+fn restore_does_not_mutate_hardlinked_external_file() {
+    let dir = TempDir::new().expect("tempdir");
+    let ext = dir.path().join("external.txt");
+    fs::write(&ext, "external-original\n").unwrap();
+
+    let proj = dir.path().join("proj");
+    fs::create_dir(&proj).unwrap();
+    fs::write(proj.join("a.txt"), "v1\n").unwrap();
+    assert!(lifeline()
+        .current_dir(&proj)
+        .arg("init")
+        .status()
+        .unwrap()
+        .success());
+    let cp_out = lifeline()
+        .current_dir(&proj)
+        .args(["checkpoint", "v1", "--json"])
+        .output()
+        .unwrap();
+    let cp_id = serde_json::from_slice::<serde_json::Value>(&cp_out.stdout).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    fs::remove_file(proj.join("a.txt")).unwrap();
+    fs::hard_link(&ext, proj.join("a.txt")).unwrap();
+
+    let res = lifeline()
+        .current_dir(&proj)
+        .args(["restore", &cp_id, "--json"])
+        .output()
+        .unwrap();
+    assert!(res.status.success());
+    // Project file is restored to v1 via a new inode
+    assert_eq!(fs::read_to_string(proj.join("a.txt")).unwrap(), "v1\n");
+    // External hard-linked file MUST remain untouched!
+    assert_eq!(fs::read_to_string(&ext).unwrap(), "external-original\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn restore_rejects_symlink_parent_directory() {
+    use std::os::unix::fs::symlink;
+
+    let dir = TempDir::new().expect("tempdir");
+    let ext = dir.path().join("ext_dir");
+    fs::create_dir(&ext).unwrap();
+
+    let proj = dir.path().join("proj");
+    fs::create_dir_all(proj.join("sub")).unwrap();
+    fs::write(proj.join("sub/file.txt"), "original\n").unwrap();
+    assert!(lifeline()
+        .current_dir(&proj)
+        .arg("init")
+        .status()
+        .unwrap()
+        .success());
+    let cp_out = lifeline()
+        .current_dir(&proj)
+        .args(["checkpoint", "v1", "--json"])
+        .output()
+        .unwrap();
+    let cp_id = serde_json::from_slice::<serde_json::Value>(&cp_out.stdout).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    fs::remove_dir_all(proj.join("sub")).unwrap();
+    symlink(&ext, proj.join("sub")).unwrap();
+
+    let res = lifeline()
+        .current_dir(&proj)
+        .args(["restore", &cp_id, "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(res.status.code(), Some(8)); // IntegrityError
+    assert!(fs::read_dir(&ext).unwrap().next().is_none());
+}
+
+#[test]
+fn undo_removes_unmodified_recreated_file_and_preserves_modified() {
+    let dir = TempDir::new().expect("tempdir");
+    let root = dir.path();
+    fs::write(root.join("gone.txt"), "will be deleted\n").unwrap();
+    fs::write(root.join("edited.txt"), "will be edited\n").unwrap();
+    assert!(lifeline()
+        .current_dir(root)
+        .arg("init")
+        .status()
+        .unwrap()
+        .success());
+    let cp_out = lifeline()
+        .current_dir(root)
+        .args(["checkpoint", "v1", "--json"])
+        .output()
+        .unwrap();
+    let cp_id = serde_json::from_slice::<serde_json::Value>(&cp_out.stdout).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    fs::remove_file(root.join("gone.txt")).unwrap();
+    fs::remove_file(root.join("edited.txt")).unwrap();
+
+    // Restore recreates both files
+    let res = lifeline()
+        .current_dir(root)
+        .args(["restore", &cp_id, "--json"])
+        .output()
+        .unwrap();
+    assert!(res.status.success());
+    assert!(root.join("gone.txt").exists());
+    assert!(root.join("edited.txt").exists());
+
+    // User modifies edited.txt after restore
+    fs::write(root.join("edited.txt"), "user newer work\n").unwrap();
+
+    // Undo removes gone.txt (unmodified) but preserves edited.txt (modified by user)
+    let undo = lifeline()
+        .current_dir(root)
+        .args(["undo", "--json"])
+        .output()
+        .unwrap();
+    assert!(undo.status.success());
+    assert!(!root.join("gone.txt").exists());
+    assert_eq!(
+        fs::read_to_string(root.join("edited.txt")).unwrap(),
+        "user newer work\n"
+    );
+}

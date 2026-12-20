@@ -279,3 +279,79 @@ pub fn write_new_file_atomic(
         }
     }
 }
+
+/// Validates that no component of `rel_path` under `root` is a symbolic link.
+pub fn verify_no_symlink_components(root: &Path, rel_path: &Path) -> Result<(), LifelineError> {
+    let mut cur = root.to_path_buf();
+    for comp in rel_path.components() {
+        cur.push(comp);
+        match inspect_entry(&cur)? {
+            EntryKind::Symlink => {
+                return Err(LifelineError::Integrity(format!(
+                    "refusing to traverse symbolic link at {}",
+                    cur.display()
+                )));
+            }
+            EntryKind::Other => {
+                return Err(LifelineError::Integrity(format!(
+                    "unsupported filesystem object type at {}",
+                    cur.display()
+                )));
+            }
+            EntryKind::Missing | EntryKind::File | EntryKind::Directory => {}
+        }
+    }
+    Ok(())
+}
+
+/// Atomically replaces `target` with a newly created file inode via temp-file + sync + rename.
+/// Never truncates an existing file in place and never mutates hard-linked external inodes.
+pub fn replace_file_atomic(
+    parent_dir: &Path,
+    target: &Path,
+    label: &str,
+    contents: &[u8],
+    executable: bool,
+) -> Result<(), LifelineError> {
+    let tmp_path = parent_dir.join(unique_temp_name(label));
+    let mut opts = OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(if executable { 0o755 } else { 0o644 });
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = executable;
+    }
+
+    let mut file: File = opts.open(&tmp_path).map_err(|e| {
+        LifelineError::from_io(&format!("failed to create temp file for {label}"), e)
+    })?;
+
+    let write_res = (|| -> io::Result<()> {
+        file.write_all(contents)?;
+        file.flush()?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    drop(file);
+
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(LifelineError::from_io(
+            &format!("failed to write temp file for {label}"),
+            err,
+        ));
+    }
+
+    if let Err(err) = fs::rename(&tmp_path, target) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(LifelineError::from_io(
+            &format!("failed to atomically replace {label}"),
+            err,
+        ));
+    }
+    Ok(())
+}
