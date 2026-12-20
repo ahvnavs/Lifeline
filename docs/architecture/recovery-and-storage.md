@@ -1,74 +1,39 @@
-# Recovery Contract & Storage Architecture
+# Recovery contract and storage
 
-**Status:** Architectural contract (Milestone 1). Snapshot capture and destructive restoration are **not** implemented yet and await independent review of this contract.
+Use a trusted, idle project and keep independent backups. A checkpoint walks files over time.
+Size and modification-time checks catch some concurrent changes. A writer can still
+change files between reads or replace a checked path before use. Stop agents before recovery.
+No authenticated metadata, transactional multi-file restore or OS isolation is provided.
 
----
+| Entry | Capture and restore |
+|---|---|
+| Regular files including empty, binary, untracked and Git-ignored files | SHA-256 blobs, subject to configuration |
+| Paths | UTF-8 relative names, including Unicode and spaces. Avoid case aliases, backslashes and nonportable names |
+| File modes | Unix executable flag only. Ownership, ACLs and exact modes are outside the contract |
+| Directories | Created as needed. Empty directories are omitted |
+| Symlinks and special entries | Skipped during capture. Inspect unsupported_paths in checkpoint JSON |
+| Hard links | Independent entries. Restore uses new inodes |
+| Git | .git metadata excluded. Nested repository working files may be captured. No Git reset or index updates |
+| Sensitive files | Defaults skip .env, .env.*, *.pem and *.key. Other credentials can be copied |
+| Large files | Above 50 MiB by default skipped. Configure storage.max_file_size_bytes |
+| Rename and deletion | Diff reports additions and deletions. Restore recreates missing target files and preserves new paths |
 
-## 1. Recovery Contract
+Under .lifeline/store, manifests reference blobs by digest. Publication uses temporary
+files and hard links. Lifeline does not rewrite a published manifest. Local writers
+can still tamper with files. Verify checks structure and blob integrity. It cannot
+authenticate the original snapshot. GC checks references before deleting orphan blobs.
+It cannot reconstruct lost manifests. Interrupted writes may leave temporary files.
 
-A Lifeline checkpoint captures the **supported local project files** inside the validated project root at a point in time, excluding configured ignore patterns and Lifeline's own `.lifeline/` directory.
+Restore validates the target and builds a plan. Dry runs stop here. Applying saves a
+recovery checkpoint and an applying journal before replacing individual files.
+There is no additional confirmation. After interruption, stop writers, preserve the
+tree and metadata, inspect store/journal and verify the recovery_checkpoint ID.
+Preview that ID with restore --dry-run and use --path for selected files.
+Undo uses completed journals and can remove unchanged recreated files.
+Acceptance keeps original-only edits and workspace deletions in the original, stops
+on conflicts and saves a checkpoint before copying. Recover acceptance manually
+using that checkpoint. Discard deletes workspace contents including unsaved edits.
 
-| Item Type | Planned Status | Notes |
-| --- | --- | --- |
-| Tracked, modified, untracked, deleted files | **Supported** | Captured independently of Git commits. |
-| Empty files & binary files | **Supported** | Stored verbatim by content digest. |
-| Unicode paths, spaces, nested directories | **Supported** | Stored as normalized UTF-8 relative paths where representable; non-UTF-8 paths handled explicitly or rejected with clear warnings. |
-| Executable permissions (Unix `+x`) | **Supported (Unix)** / Platform-dependent | Recorded in manifest mode field. |
-| Empty directories | **Supported** | Recorded as directory entries in manifest. |
-| Symbolic links | **Recorded as link target, never followed outward** | Restoration refuses symlinks escaping the project root. |
-| File renames | **Represented as delete + add** | Content deduplication preserves blob storage efficiency. |
-| Hard links | **Unsupported (captured as independent entries)** | Link topology is not guaranteed to be preserved. |
-| Git submodules & nested repos | **Excluded by default** | Must be opted in explicitly; never silently mutated. |
-| Ignored/generated/cache files (`node_modules/`, `target/`, etc.) | **Excluded by default** | Configurable via `config.toml`. |
-| Sensitive files (`.env`, private keys, credentials) | **Excluded by default (best-effort)** | Filename patterns cannot detect secrets embedded inside ordinary source files. |
-| Large files (above configured threshold) | **Excluded or warned by policy** | Prevents runaway local disk usage. |
-| Files modified during snapshot | **Detected via stat/digest re-check** | Marked or retried; never silently published as consistent if changed mid-read. |
-
-**Git Preservation Rule:** Lifeline must **never** invoke `git reset --hard`, `git clean -fd`, or `git checkout -- .` as recovery shortcuts. Existing Git history, branches, staged changes, and uncommitted work remain untouched unless the user explicitly runs an operation targeting them.
-
----
-
-## 2. Content-Addressed Snapshot Storage
-
-**Chosen design:** Hybrid independent content-addressed blob store + immutable JSON manifests + lightweight metadata index (SQLite planned for Milestone 2/3 when query volume justifies adding `rusqlite`).
-
-### Directory Layout (`.lifeline/`)
-
-```text
-.lifeline/
-├── config.toml          # Versioned user configuration (schema_version = 1)
-├── state.json           # Project metadata (project_id, schema_version, created_at)
-├── store/
-│   └── blobs/           # (Milestone 2+) Content-addressed blobs (sharded by digest prefix)
-├── manifests/           # (Milestone 2+) Immutable checkpoint manifests
-└── tmp/                 # (Milestone 2+) Staging area for atomic writes before rename
-```
-
-### Integrity & Atomicity
-
-- **Blobs & manifests:** Write to `.lifeline/tmp/<uuid>`, `fsync` file, rename into final path, and `fsync` parent directory where supported.
-- **Interrupted checkpoints:** A checkpoint is only visible after its manifest is atomically renamed into `manifests/`. Partial files in `tmp/` are ignored and cleaned by future `gc`.
-- **Crash windows:** Multi-file operations across a working tree are **not** globally atomic on POSIX/Windows filesystems. Lifeline explicitly documents this rather than claiming transactional multi-file atomicity.
-
----
-
-## 3. Safe Restoration Architecture (Planned Milestone 2)
-
-```text
-1. Inspect target checkpoint manifest & verify integrity
-2. Compare checkpoint against current working tree
-3. Detect conflicts & newly created files
-4. Create an automatic safety recovery checkpoint of current state
-5. Generate human-readable restoration plan (and --dry-run preview)
-6. Obtain confirmation when overwriting or deleting
-7. Apply changes strictly within validated project root (no escaping symlinks)
-8. Verify resulting file digests & modes
-9. Record restoration outcome
-```
-
----
-
-## 4. Alternate Timelines & Agent Execution (Planned Milestones 4–5)
-
-- **Alternate timelines (`fork`, `compare`, `accept`, `discard`):** Prefer Git worktrees when in a Git repo (plus optional overlay/copy of uncommitted starting state), clearly labeled as *workspace isolation* rather than OS security sandboxing. Acceptance is always explicit and conflict-checked.
-- **Agent execution (`run`):** Generic argv-based subprocess runner with session ID, exit-code propagation, signal forwarding, and optional provider-specific adapters. Does not capture terminal keystrokes, shell history, or private AI conversations.
+Run starts a direct child in the project root. The wrapper does not guarantee signal
+forwarding or a final checkpoint after abrupt termination. Inspect sessions and
+history for the starting checkpoint. Workspace copies are separate from Git worktrees.
