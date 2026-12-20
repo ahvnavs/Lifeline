@@ -120,6 +120,15 @@ pub enum Commands {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Open the interactive Lifeline terminal dashboard.
+    Ui {
+        /// Render a non-interactive plain-text snapshot and exit.
+        #[arg(long)]
+        snapshot: bool,
+        /// Theme: dark, light, or mono.
+        #[arg(long, default_value = "dark")]
+        theme: String,
+    },
     /// List recorded sessions in chronological order.
     Sessions,
     /// Inspect a recorded session by identifier or unambiguous prefix.

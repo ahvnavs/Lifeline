@@ -14,6 +14,8 @@ use lifeline_cli::snapshot::{
     verify_checkpoint,
 };
 use lifeline_cli::storage_mgmt::{compute_storage_report, run_gc};
+use lifeline_cli::tui::theme::ThemeKind;
+use lifeline_cli::tui::{render_snapshot, run_dashboard, Screen};
 use lifeline_cli::workspace::{
     apply_accept, compare_workspace, create_workspace, discard_workspace, list_workspaces,
     plan_accept,
@@ -398,6 +400,23 @@ fn run() -> Result<Option<i32>, LifelineError> {
                     "[OK] Discarded workspace '{}' (baseline checkpoint {} preserved).",
                     ws.name, ws.baseline_checkpoint
                 );
+            }
+        }
+        Commands::Ui { snapshot, theme } => {
+            if snapshot {
+                let kind = if cli.no_color || env::var_os("NO_COLOR").is_some() {
+                    ThemeKind::Monochrome
+                } else {
+                    match theme.as_str() {
+                        "light" => ThemeKind::Light,
+                        "mono" | "monochrome" => ThemeKind::Monochrome,
+                        _ => ThemeKind::Dark,
+                    }
+                };
+                let text = render_snapshot(&cwd, 80, 24, kind, Screen::Overview)?;
+                print!("{text}");
+            } else {
+                run_dashboard(&cwd, cli.no_color)?;
             }
         }
         Commands::Sessions => {
