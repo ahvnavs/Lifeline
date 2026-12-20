@@ -5,3 +5,6 @@ pub mod error;
 pub mod fs_safety;
 pub mod output;
 pub mod project;
+pub mod restore;
+pub mod snapshot;
+pub mod store;
