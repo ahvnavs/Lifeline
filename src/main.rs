@@ -14,6 +14,10 @@ use lifeline_cli::snapshot::{
     verify_checkpoint,
 };
 use lifeline_cli::storage_mgmt::{compute_storage_report, run_gc};
+use lifeline_cli::workspace::{
+    apply_accept, compare_workspace, create_workspace, discard_workspace, list_workspaces,
+    plan_accept,
+};
 use serde::Serialize;
 use std::env;
 use std::path::{Path, PathBuf};
@@ -273,6 +277,127 @@ fn run() -> Result<Option<i32>, LifelineError> {
                         ev.timestamp_unix, ev.event, ev.profile, ev.enforced, ev.detail
                     );
                 }
+            }
+        }
+        Commands::Fork { name, from } => {
+            let (root, cfg) = require_project(&cwd)?;
+            let ws = create_workspace(&root, &cfg, &name, from.as_deref())?;
+            if cli.json {
+                print_json(&ws)?;
+            } else {
+                println!(
+                    "[OK] Experiment '{}' created\n     Path:     {}\n     Baseline: {}\n     Note:     {}",
+                    ws.name,
+                    ws.path.display(),
+                    ws.baseline_checkpoint,
+                    ws.protection
+                );
+            }
+        }
+        Commands::Forks => {
+            let (root, _cfg) = require_project(&cwd)?;
+            let list = list_workspaces(&root)?;
+            if cli.json {
+                print_json(&list)?;
+            } else if list.is_empty() {
+                println!("No experiments yet.\nCreate one with:\n  lifeline fork <name>");
+            } else {
+                for ws in list {
+                    println!(
+                        "{}  ({:?}, baseline={}, path={})",
+                        ws.name,
+                        ws.status,
+                        ws.baseline_checkpoint,
+                        ws.path.display()
+                    );
+                }
+            }
+        }
+        Commands::Compare { names } => {
+            let (root, cfg) = require_project(&cwd)?;
+            let targets = if names.is_empty() {
+                list_workspaces(&root)?
+                    .into_iter()
+                    .map(|w| w.name)
+                    .collect()
+            } else {
+                names
+            };
+            let mut comps = Vec::new();
+            for n in &targets {
+                comps.push(compare_workspace(&root, &cfg, n)?);
+            }
+            if cli.json {
+                print_json(&comps)?;
+            } else if comps.is_empty() {
+                println!("No experiments to compare.");
+            } else {
+                for c in comps {
+                    println!(
+                        "{}  (baseline={}): +{} added, ~{} modified, -{} deleted",
+                        c.name, c.baseline_checkpoint, c.added, c.modified, c.deleted
+                    );
+                }
+            }
+        }
+        Commands::Accept {
+            workspace,
+            dry_run,
+            paths,
+        } => {
+            let (root, cfg) = require_project(&cwd)?;
+            if dry_run {
+                let plan = plan_accept(&root, &cfg, &workspace, &paths)?;
+                if cli.json {
+                    print_json(&plan)?;
+                } else {
+                    println!(
+                        "[INFO] Accept dry run for '{}' (baseline={})\n  Create: {}\n  Replace: {}\n  Preserve original: {}\n  Unchanged: {}\n  Conflicts: {}",
+                        plan.workspace,
+                        plan.baseline_checkpoint,
+                        plan.create_count,
+                        plan.replace_count,
+                        plan.preserve_original_count,
+                        plan.unchanged_count,
+                        plan.conflict_count
+                    );
+                }
+            } else {
+                let (plan, recovery_id) = apply_accept(&root, &cfg, &workspace, &paths)?;
+                if cli.json {
+                    print_json(&serde_json::json!({
+                        "plan": plan,
+                        "recovery_checkpoint": recovery_id
+                    }))?;
+                } else {
+                    println!(
+                        "[OK] Accepted '{}' ({} created, {} replaced, {} original changes preserved)\n     Recovery checkpoint: {}",
+                        plan.workspace,
+                        plan.create_count,
+                        plan.replace_count,
+                        plan.preserve_original_count,
+                        recovery_id
+                    );
+                }
+            }
+        }
+        Commands::Discard { workspace, dry_run } => {
+            let (root, _cfg) = require_project(&cwd)?;
+            let ws = discard_workspace(&root, &workspace, dry_run)?;
+            if cli.json {
+                print_json(&ws)?;
+            } else if dry_run {
+                println!(
+                    "[INFO] Dry run: would remove workspace '{}' at {} (baseline {} preserved).",
+                    ws.name,
+                    ws.path.display(),
+                    ws.baseline_checkpoint
+                );
+            } else {
+                println!(
+                    "[OK] Discarded workspace '{}' (baseline checkpoint {} preserved).",
+                    ws.name, ws.baseline_checkpoint
+                );
             }
         }
         Commands::Sessions => {

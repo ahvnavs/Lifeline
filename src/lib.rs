@@ -12,3 +12,4 @@ pub mod session;
 pub mod snapshot;
 pub mod storage_mgmt;
 pub mod store;
+pub mod workspace;

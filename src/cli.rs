@@ -86,6 +86,40 @@ pub enum Commands {
     },
     /// View local security audit events.
     Audit,
+    /// Create an independent experimental workspace from a verified baseline.
+    Fork {
+        /// Name of the experimental workspace (ASCII letters, digits, '-', '_').
+        name: String,
+        /// Optional baseline checkpoint identifier (defaults to a fresh checkpoint).
+        #[arg(long)]
+        from: Option<String>,
+    },
+    /// List all experimental workspaces.
+    Forks,
+    /// Compare experimental workspaces against their baselines.
+    Compare {
+        /// Optional workspace name(s) to compare (defaults to all).
+        names: Vec<String>,
+    },
+    /// Conservatively accept non-conflicting changes from an experiment into the original project.
+    Accept {
+        /// Experimental workspace name.
+        workspace: String,
+        /// Preview the three-way acceptance plan without modifying files.
+        #[arg(long)]
+        dry_run: bool,
+        /// Accept only specific project-relative paths.
+        #[arg(long = "path")]
+        paths: Vec<String>,
+    },
+    /// Remove an experimental workspace without deleting the original project or checkpoints.
+    Discard {
+        /// Experimental workspace name.
+        workspace: String,
+        /// Preview what would be discarded without deleting anything.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// List recorded sessions in chronological order.
     Sessions,
     /// Inspect a recorded session by identifier or unambiguous prefix.
