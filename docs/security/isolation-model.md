@@ -41,6 +41,6 @@ Milestone 1 only **probes** availability (`doctor` / `status`); it does **not** 
 
 ## 4. Fail-Closed Contract
 
-When Milestone 4 introduces `lifeline run --isolate`:
+For `lifeline run --profile guarded`, `offline` or `read-only` on all supported systems:
 - If requested enforcement cannot be activated, Lifeline **exits with code `4` (`UnsupportedCapability`)** and does **not** run the command.
 - Command string filtering (e.g., blocking `rm -rf`) is **never** treated as a security boundary.

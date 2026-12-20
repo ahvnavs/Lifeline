@@ -27,8 +27,10 @@ def point(module, needle, command, after=False, n=1):
         + key
         + '"){std::fs::write(std::env::var("LAB_FILE").unwrap(),b"ready").unwrap();loop{std::thread::park();}}\n'
     )
+    if module == "fs_safety":
+        barrier = '\nif label=="restore"{' + barrier + "}\n"
     file.write_text(text[:i] + barrier + text[i:])
-    cases.append((key, command, module, needle, after))
+    cases.append((key, command, module, needle, after, n))
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -74,7 +76,7 @@ with tempfile.TemporaryDirectory() as tmp:
         env=dict(os.environ, CARGO_TARGET_DIR=str(copy / "target")),
     )
     exe = copy / "target/debug" / ("lifeline.exe" if os.name == "nt" else "lifeline")
-    for key, cmd, module, needle, after in cases:
+    for key, cmd, module, needle, after, n in cases:
         print(key, cmd, module, needle, after, flush=True)
         with tempfile.TemporaryDirectory() as work:
             r = Path(work)
@@ -156,7 +158,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 expected = (start, start)
                 if "replace_file_atomic" in needle and after:
                     expected = (end, start)
-                if "updated" in needle or (cmd == "restore" and key in ("15", "32")):
+                if "updated" in needle or (cmd == "restore" and n == 2):
                     expected = (end, end)
                 assert pair == expected, (key, pair, expected)
             if cmd == "gc":
@@ -169,6 +171,26 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert not (r / ".lifeline/store/workspaces/exp.json").exists() or (
                     after and "write_workspace" in needle
                 )
+            if cmd == "restore":
+                journals = list((store / "journal").glob("*.json"))
+                if (
+                    ("write_journal" in needle and (after or n == 2))
+                    or "replace_file" in needle
+                    or "rename" in needle
+                ):
+                    assert len(journals) == 1
+                    assert json.loads(journals[0].read_bytes())["status"] == (
+                        "completed" if n == 2 and after else "applying"
+                    )
+                else:
+                    assert not journals
+            if cmd == "run":
+                records = list((store / "sessions").glob("*.json"))
+                assert len(records) == int(n == 2 or after)
+                if records:
+                    assert json.loads(records[0].read_bytes())["status"] == (
+                        "completed" if n == 2 and after else "running"
+                    )
             for path in (store / "journal").glob("*.json"):
                 j = json.loads(path.read_bytes())
                 assert j["status"] in ["applying", "completed"]

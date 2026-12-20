@@ -176,6 +176,17 @@ with tempfile.TemporaryDirectory() as tmp:
     assert len(set(results)) == 6
     for key in results:
         invoke("verify", key)
+    blobs = root / ".lifeline/store/blobs"
+    held = blobs.with_name("held")
+    blobs.rename(held)
+    try:
+        blobs.write_bytes(b"unavailable")
+        invoke("checkpoint", code=8)
+        assert blobs.read_bytes() == b"unavailable"
+    finally:
+        blobs.unlink()
+        held.rename(blobs)
+    invoke("verify", results[0])
     cfg = root / ".lifeline/config.toml"
     cfg.write_bytes(b"bad = [")
     for name in [

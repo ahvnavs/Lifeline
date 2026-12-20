@@ -1,5 +1,9 @@
 # Independent release audit • 2026-12-20
 
+## Follow-up for 0.1.2
+
+See [final assurance](final-assurance.md) for the subsequent native model, crash, installer and accessibility checks and release provenance. The following assessment records 0.1.1 only.
+
 Initial clean main and remote HEAD were 0d8533042e1b83e80508e3831ff7e006595463a5.
 First correction 99b31a4a39091cccc8fa25e3afd4873e934f945b passed
 [CI](https://github.com/ahvnavs/Lifeline/actions/runs/50654650512).
