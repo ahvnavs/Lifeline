@@ -146,11 +146,11 @@ pub fn list_workspaces(project_root: &Path) -> Result<Vec<WorkspaceRecord>, Life
     let mut records = Vec::new();
     for entry in fs::read_dir(&dir)
         .map_err(|e| LifelineError::from_io("failed to read workspaces meta dir", e))?
-        .filter_map(|e| e.ok())
     {
+        let entry = entry.map_err(|e| LifelineError::from_io("enumerate directory", e))?;
         if entry.path().extension().and_then(|s| s.to_str()) == Some("json") {
-            let raw = fs::read_to_string(entry.path())
-                .map_err(|e| LifelineError::from_io("failed to read workspace record", e))?;
+            let raw =
+                crate::fs_safety::read_regular_file_limited(&entry.path(), "metadata", 16 << 20)?;
             let rec: WorkspaceRecord = serde_json::from_str(&raw)
                 .map_err(|e| LifelineError::Integrity(format!("corrupt workspace record: {e}")))?;
             records.push(rec);
@@ -244,10 +244,8 @@ fn scan_dir_digests(
     if inspect_entry(dir)? != EntryKind::Directory {
         return Ok(());
     }
-    for entry in fs::read_dir(dir)
-        .map_err(|e| LifelineError::from_io("failed to read dir", e))?
-        .filter_map(|e| e.ok())
-    {
+    for entry in fs::read_dir(dir).map_err(|e| LifelineError::from_io("failed to read dir", e))? {
+        let entry = entry.map_err(|e| LifelineError::from_io("enumerate directory", e))?;
         let p = entry.path();
         let rel = p
             .strip_prefix(root)

@@ -253,6 +253,7 @@ pub fn create_checkpoint(
     label: &str,
 ) -> Result<Manifest, LifelineError> {
     let _guard = crate::store::writer_lock(project_root, "capture.lock")?;
+    crate::store::ensure_store_layout(project_root)?;
     let state = load_state(&project_root.join(".lifeline/state.json"))?;
     let existing = list_checkpoints(project_root)?;
     let parent_id = existing.last().map(|m| m.id.clone());

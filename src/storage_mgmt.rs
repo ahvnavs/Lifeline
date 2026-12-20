@@ -124,13 +124,56 @@ pub fn compute_storage_report(project_root: &Path) -> Result<StorageReport, Life
 }
 
 pub fn run_gc(project_root: &Path, apply: bool) -> Result<GcReport, LifelineError> {
+    if inspect_entry(&manifests_dir(project_root))? != EntryKind::Directory
+        && !collect_all_blobs(project_root).is_empty()
+    {
+        return Err(LifelineError::Integrity(
+            "missing manifest directory".into(),
+        ));
+    }
     let _guard = if apply {
         Some(crate::store::writer_lock(project_root, "capture.lock")?)
     } else {
         None
     };
     let referenced = referenced_digests(project_root)?;
-    for m in list_checkpoints(project_root)? {
+    let manifests = list_checkpoints(project_root)?;
+    let ids: BTreeSet<_> = manifests.iter().map(|m| m.id.clone()).collect();
+    let check = |id: &str| {
+        if ids.contains(id) {
+            Ok(())
+        } else {
+            Err(LifelineError::Integrity(format!("missing checkpoint {id}")))
+        }
+    };
+    for ws in crate::workspace::list_workspaces(project_root)? {
+        check(&ws.baseline_checkpoint)?;
+    }
+    for session in list_sessions(project_root)? {
+        check(&session.initial_checkpoint)?;
+        if let Some(id) = session.final_checkpoint {
+            check(&id)?;
+        }
+    }
+    let dir = journal_dir(project_root);
+    if inspect_entry(&dir)? == EntryKind::Directory {
+        for entry in fs::read_dir(dir).map_err(|e| LifelineError::from_io("read journals", e))? {
+            let path = entry
+                .map_err(|e| LifelineError::from_io("read journal entry", e))?
+                .path();
+            if path.extension().is_some_and(|x| x == "json") {
+                let data = crate::fs_safety::read_regular_file_limited(&path, "journal", 16 << 20)?;
+                let j: crate::restore::RestoreJournal = serde_json::from_str(&data)
+                    .map_err(|e| LifelineError::Integrity(e.to_string()))?;
+                check(&j.recovery_checkpoint)?;
+                check(&j.target_checkpoint)?;
+            }
+        }
+    }
+    for m in manifests {
+        if let Some(parent) = m.parent_id {
+            check(&parent)?;
+        }
         for f in m.files {
             crate::store::verify_blob(project_root, &f.digest, f.size)?;
         }

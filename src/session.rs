@@ -202,13 +202,13 @@ pub fn list_sessions(project_root: &Path) -> Result<Vec<SessionRecord>, Lifeline
         return Ok(Vec::new());
     }
     let mut records = Vec::new();
-    for entry in fs::read_dir(&dir)
-        .map_err(|e| LifelineError::from_io("failed to read sessions dir", e))?
-        .filter_map(|e| e.ok())
+    for entry in
+        fs::read_dir(&dir).map_err(|e| LifelineError::from_io("failed to read sessions dir", e))?
     {
+        let entry = entry.map_err(|e| LifelineError::from_io("enumerate directory", e))?;
         if entry.path().extension().and_then(|s| s.to_str()) == Some("json") {
-            let raw = fs::read_to_string(entry.path())
-                .map_err(|e| LifelineError::from_io("failed to read session record", e))?;
+            let raw =
+                crate::fs_safety::read_regular_file_limited(&entry.path(), "metadata", 16 << 20)?;
             let r: SessionRecord = serde_json::from_str(&raw)
                 .map_err(|e| LifelineError::Integrity(format!("corrupt session record: {e}")))?;
             records.push(r);

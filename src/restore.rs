@@ -361,10 +361,10 @@ pub fn undo_last_restore(
         ));
     }
     let mut journals = Vec::new();
-    for entry in fs::read_dir(&dir)
-        .map_err(|e| LifelineError::from_io("failed to read journal dir", e))?
-        .filter_map(|e| e.ok())
+    for entry in
+        fs::read_dir(&dir).map_err(|e| LifelineError::from_io("failed to read journal dir", e))?
     {
+        let entry = entry.map_err(|e| LifelineError::from_io("enumerate directory", e))?;
         if entry.path().extension().and_then(|s| s.to_str()) == Some("json") {
             let raw = crate::fs_safety::read_regular_file_limited(
                 &entry.path(),

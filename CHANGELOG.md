@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+Scoped undo, stricter metadata validation, serialized GC and capture, session exit and JSON fixes, dashboard cleanup and updated terminal dependencies. Older restore journals require manual selection of recovery files.
+
 ## 0.1.0 — 2026-12-20
 
 First public release of **Lifeline**, a local-first recovery and experimentation toolkit for AI-assisted software development.

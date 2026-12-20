@@ -257,7 +257,8 @@ pub fn publish_journal(
 
 /// Serialize cooperating writers. OS locks are released on process death.
 pub fn writer_lock(root: &Path, name: &str) -> Result<File, LifelineError> {
-    ensure_store_layout(root)?;
+    check_layout(root)?;
+    require_real_dir(&store_dir(root), "store")?;
     let path = store_dir(root).join(name);
     if !matches!(inspect_entry(&path)?, EntryKind::File | EntryKind::Missing) {
         return Err(LifelineError::Integrity("invalid lock file".into()));
@@ -274,6 +275,7 @@ pub fn writer_lock(root: &Path, name: &str) -> Result<File, LifelineError> {
 }
 
 pub fn check_layout(root: &Path) -> Result<(), LifelineError> {
+    require_real_dir(&root.join(".lifeline"), ".lifeline")?;
     for rel in [
         ".lifeline/store",
         ".lifeline/workspaces",
