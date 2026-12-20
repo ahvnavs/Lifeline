@@ -2,55 +2,54 @@
 
 > Code fearlessly. Break nothing permanently.
 
-**Lifeline** is a local-first, open-source recovery, controlled experimentation, and protection tool for AI-assisted software development (and ordinary terminal workflows).
+**Lifeline** is a local-first, open-source recovery and experimentation toolkit for AI-assisted software development (and ordinary terminal workflows).
 
-**Status:** Early foundation (Milestone 1). Not yet published for general use.
+**Status:** Release candidate (`0.1.0-dev`). Not yet published to public package registries.
 
-## Implemented Today (Milestone 1)
+## Implemented Commands
 
-- `lifeline --help` / `lifeline --version`
-- `lifeline doctor [--json]` — Inspects OS, architecture, Git, storage, isolation capability probes, terminal traits, and detected AI coding agent executables.
-- `lifeline init [--json]` — Safely and idempotently initializes `.lifeline/` local metadata without altering Git history or unrelated files.
-- `lifeline status [--json]` — Reports initialization state, schema version, storage status, configuration, capabilities, and checkpoint/session counts.
-- Versioned, strictly validated `.lifeline/config.toml` (`schema_version = 1`).
-- Structured error categories, deterministic exit codes (`0`–`8`), and strict JSON output honoring `NO_COLOR` / `--no-color`.
+### Core & Recovery
+- `lifeline init [--json]` — Safely initialize `.lifeline/` metadata (rejects symlinks, atomic creation).
+- `lifeline status [--json]` — Show initialization, schema, storage, and capability status.
+- `lifeline doctor [--json]` — Probe OS, arch, WSL, Git, isolation headers/binaries, and agent CLIs.
+- `lifeline checkpoint [label] [--json]` — Save a SHA-256 content-addressed checkpoint.
+- `lifeline history [--json]` / `lifeline show <id> [--json]` — List and inspect checkpoints.
+- `lifeline diff [from] [to] [--json]` — Compare checkpoints or checkpoint vs. working tree.
+- `lifeline verify <id> [--json]` — Re-hash and verify all blobs in a checkpoint.
+- `lifeline restore <id> [--dry-run] [--path <rel>] [--json]` — Conservative restore (preserves new files, creates mandatory recovery checkpoint, atomic new-inode replacement).
+- `lifeline undo [--json]` — Reverse the most recent restoration.
 
-## Planned Roadmap (Not Yet Implemented)
+### Sessions, Watch & Storage
+- `lifeline run [--profile <name>] <executable> [args...]` — Wrap any command with mandatory pre/post checkpoints (no shell, preserves exit code, never persists env vars or args).
+- `lifeline sessions [--json]` / `lifeline session <id> [--json]` — Inspect recorded sessions.
+- `lifeline watch [--interval <secs>] [--max-ticks <n>]` — Polling automatic checkpoint watcher.
+- `lifeline storage [--json]` — Logical/physical bytes, deduplication savings, orphaned blobs.
+- `lifeline gc [--apply] [--json]` — Dry-run by default; removes only unreferenced orphaned blobs.
 
-- Content-addressed local snapshots, `checkpoint`, `history`, `diff`, `undo`, and safe conflict-checked `restore` (Milestone 2 / `v0.1.0`).
-- Automatic file watching and session tracking (Milestone 3).
-- Generic subprocess execution (`run`) and opt-in OS isolation backends with fail-closed semantics (Milestone 4).
-- Alternate timelines (`fork`, `compare`, `accept`, `discard`) (Milestone 5).
-- Interactive terminal UI (Milestone 6).
+### Experiments & Interactive UI
+- `lifeline fork <name> [--from <checkpoint>] [--json]` — Create an independent workspace copy (NOT a security sandbox).
+- `lifeline forks [--json]` — List experimental workspaces.
+- `lifeline compare [names...] [--json]` — Compare workspaces against their baselines.
+- `lifeline accept <name> [--dry-run] [--path <rel>] [--json]` — Three-way acceptance preserving original-only edits and pausing on conflicts.
+- `lifeline discard <name> [--dry-run] [--json]` — Safely remove an experimental workspace (preserves original project and baseline checkpoint).
+- `lifeline ui [--snapshot] [--theme dark|light|mono]` — 7-screen Ratatui interactive dashboard.
 
-See [docs/development/roadmap.md](docs/development/roadmap.md) for details.
+### Security Policy & Audit
+- `lifeline policy [show|profiles|validate|explain] [--profile <name>] [--json]`
+- `lifeline audit [--json]`
 
-## Principles
-
-- **Local-first & offline-capable:** No account, subscription, hosted backend, or telemetry.
-- **Honest security boundaries:** Clearly separates *recovery*, *workspace isolation*, and *OS-level security enforcement*. Never silently falls back from enforced isolation to unrestricted execution.
-- **Non-destructive by design:** Never uses `git reset --hard`, `git clean -fd`, or `git checkout -- .` as recovery shortcuts.
-
-## Documentation
-
-- [Competitive Landscape & Naming Assessment](docs/research/competitive-landscape.md)
-- [Product Definition](docs/product/product-definition.md)
-- [CLI Design & Exit Codes](docs/product/cli-design.md)
-- [Architecture Overview](docs/architecture/overview.md)
-- [Recovery Contract & Storage](docs/architecture/recovery-and-storage.md)
-- [Threat Model](docs/security/threat-model.md)
-- [Isolation Model](docs/security/isolation-model.md)
-- [Terminal Design System](docs/design/terminal-design-system.md)
-- [Development Roadmap](docs/development/roadmap.md)
+> **Honest security note:** Operating-system sandbox enforcement (`guarded`, `offline`, `read-only`) is **not currently active** on this host. Requesting those profiles **fails closed** with exit code `4` without executing the command.
 
 ## Building & Testing
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --all-targets --all-features -- -D warnings
-cargo test --all-targets --all-features
-cargo build --release
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo test --locked --all-targets --all-features
+cargo build --locked --release
 ```
+
+See [docs/development/capability-matrix.md](docs/development/capability-matrix.md) for the full verified capability inventory.
 
 ## License
 
